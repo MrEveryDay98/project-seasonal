@@ -672,7 +672,7 @@ class Cast:
             # A red potion is two doses, so only the second one fills Link's bag.
             has = items.SECOND_DOSE if item == RED_POTION else i.treasure
             # Link always has a shield: what counts is whether it is the magical one.
-            has = [0xCB, *ptr(shield.LEVEL), i.subid] if has == items.SHIELD else [0xDF, has]
+            has = [0xCB, *ptr(shield.LEVEL), i.param] if has == items.SHIELD else [0xDF, has]
             sell = [*has, "owned", *sell,
                     "owned:", 0x98, self.line(b"You have one\x01already."), 0xF0, "goto done"]
         return self.priced(slot, price, i.picture, i.name.encode(), sell, before)

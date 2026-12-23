@@ -14,8 +14,7 @@ from playtest import Game  # noqa: E402
 from seasonal import options  # noqa: E402
 
 QUEUE, TAIL, CHANNELS = 0xC0A0, 0xFFB3, 0xC06D
-HALF = 0x100 * (int(os.environ.get("QUEST", 1)) - 1)       # where the banks of the quest begin
-ENGINE, OURS, UPDATE = HALF + 0x39, HALF + 0x64, 0x4127
+ENGINE, OURS, UPDATE = 0x39, 0x64, 0x4127
 TABLES = range(0x43C2, 0x43E2), range(0x4A80, 0x4B00)   # of the engine, in the middle of its code
 STOP, STOP_SOUNDS = 0xF0, 0xF1
 RATE = 48000

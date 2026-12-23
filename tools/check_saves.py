@@ -43,10 +43,12 @@ class Console(Game):
         return ram
 
     def files(self):
-        """To the list of files."""
+        """To the list of files; it takes one press less after a game."""
         self.gb.tick(300, True)
         for _ in range(3):
             self.press("start", wait=60)
+            if self.gb.memory[MODE] == 1:
+                break
         check("the list of files comes up", self.gb.memory[MODE] == 1)
 
     def down(self, n):
@@ -98,126 +100,131 @@ def progress(g, n):
         m[FLAGS + i] |= 0x10 << n % 3
 
 
-rom = sys.argv[1]
-g = Console(rom)
-kept = {}
-for slot in range(3):
-    g.files()
-    g.create(slot)
-    g.start(slot)
-    progress(g, slot)
-    g.warp((0x77, 0x67, 0x55)[slot])
-    g.save(stop=False)
-    m = g.gb.memory
-    kept[slot] = g.content()
-    check(f"file {slot + 1}: saved, and the game goes on", m[0xCBCB] == 0 and m[ROOM] == (0x77, 0x67, 0x55)[slot])
-    before = g.state
-    g.press("left", hold=8)
-    check("Link can move", g.state != before)
-    ram = g.off_and_on()
-    for at in COPIES[slot]:
-        # the check digits at the start aside
-        same = bytes(0 if FILE + i in CLOCK else ram[at + i] for i in range(2, SIZE)) == kept[slot]
-        check(f"file {slot + 1}: all of it is in the cartridge", same)
+def main():
+    rom = sys.argv[1]
+    g = Console(rom)
+    kept = {}
+    for slot in range(3):
+        g.files()
+        g.create(slot)
+        g.start(slot)
+        progress(g, slot)
+        g.warp((0x77, 0x67, 0x55)[slot])
+        g.save(stop=False)
+        m = g.gb.memory
+        kept[slot] = g.content()
+        check(f"file {slot + 1}: saved, and the game goes on", m[0xCBCB] == 0 and m[ROOM] == (0x77, 0x67, 0x55)[slot])
+        before = g.state
+        g.press("left", hold=8)
+        check("Link can move", g.state != before)
+        ram = g.off_and_on()
+        for at in COPIES[slot]:
+            # the check digits at the start aside
+            same = bytes(0 if FILE + i in CLOCK else ram[at + i] for i in range(2, SIZE)) == kept[slot]
+            check(f"file {slot + 1}: all of it is in the cartridge", same)
 
-for slot in range(3):
+    for slot in range(3):
+        g.files()
+        g.start(slot)
+        now, m = g.content(), g.gb.memory
+        # entering a screen marks it as seen and sets where Link comes back; compare the rest
+        odd = [FILE + 2 + i for i, (a, b) in enumerate(zip(kept[slot], now)) if a != b]
+        odd = [a for a in odd if not (a < 0xC680 or a >= FLAGS and m[a] & 0x10)]
+        check(f"file {slot + 1}: comes back after the power was off {[hex(a) for a in odd]}", not odd)
+        check(f"file {slot + 1}: sword {m[SWORD_LEVEL]}, {m[RUPEES]:02x} Rupees, {m[HEALTH + 1] // 4} hearts",
+              (m[SWORD_LEVEL], m[RUPEES], m[HEALTH + 1] // 4) == (slot + 1, 0x17 * (slot + 1), 4 + slot))
+        check(f"file {slot + 1}: starts on screen {m[ROOM]:02x}", m[ROOM] == m[RESPAWN + 1])
+        m[RUPEES] = 0x99
+        if slot == 0:                              # turned off without saving
+            g.off_and_on()
+        elif slot == 1:
+            g.save(stop=True)
+            g.gb.tick(200, True)
+            check("save and quit leads back to the story and the title", m[STAGE] in (2, 3))
+            g.off_and_on()
+        else:
+            g.save_menu()
+            g.press("a", wait=120)                 # go on without saving
+            check("one can go back to the game from there", m[RUPEES] == 0x99)
+            g.off_and_on()
+    for slot, rupees in enumerate((0x17, 0x99, 0x17 * 3)):
+        g.files()
+        g.start(slot)
+        check(f"file {slot + 1} has what was saved last ({rupees:02x} Rupees)", g.gb.memory[RUPEES] == rupees)
+        g.off_and_on()
+
+    # --- one of the two copies is spoilt, then both --------------------------------
+    g.off_and_on(spoil=[COPIES[2][0] + 0x100])
     g.files()
-    g.start(slot)
-    now, m = g.content(), g.gb.memory
-    # entering a screen marks it as seen and sets where Link comes back; compare the rest
-    odd = [FILE + 2 + i for i, (a, b) in enumerate(zip(kept[slot], now)) if a != b]
-    odd = [a for a in odd if not (a < 0xC680 or a >= FLAGS and m[a] & 0x10)]
-    check(f"file {slot + 1}: comes back after the power was off {[hex(a) for a in odd]}", not odd)
-    check(f"file {slot + 1}: sword {m[SWORD_LEVEL]}, {m[RUPEES]:02x} Rupees, {m[HEALTH + 1] // 4} hearts",
-          (m[SWORD_LEVEL], m[RUPEES], m[HEALTH + 1] // 4) == (slot + 1, 0x17 * (slot + 1), 4 + slot))
-    check(f"file {slot + 1}: starts on screen {m[ROOM]:02x}", m[ROOM] == m[RESPAWN + 1])
-    m[RUPEES] = 0x99
-    if slot == 0:                              # turned off without saving
-        g.off_and_on()
-    elif slot == 1:
-        g.save(stop=True)
-        g.gb.tick(200, True)
-        check("save and quit leads back to the story and the title", m[STAGE] in (2, 3))
-        g.off_and_on()
-    else:
-        g.save_menu()
-        g.press("a", wait=120)                 # go on without saving
-        check("one can go back to the game from there", m[RUPEES] == 0x99)
-        g.off_and_on()
-for slot, rupees in enumerate((0x17, 0x99, 0x17 * 3)):
+    g.start(2)
+    check("a file with one spoilt copy is still there", g.gb.memory[RUPEES] == 0x17 * 3)
+    ram = g.off_and_on()
+    check("and both copies are good again", all(ram[COPIES[2][0] + i] == ram[COPIES[2][1] + i] for i in range(SIZE)))
+    g.off_and_on(spoil=[COPIES[2][0] + 0x100, COPIES[2][1] + 0x200])
     g.files()
-    g.start(slot)
-    check(f"file {slot + 1} has what was saved last ({rupees:02x} Rupees)", g.gb.memory[RUPEES] == rupees)
+    g.down(2)
+    g.press("a", wait=60)
+    check("a file with both copies spoilt counts as empty", g.gb.memory[MODE] == 5)
     g.off_and_on()
 
-# --- one of the two copies is spoilt, then both --------------------------------
-g.off_and_on(spoil=[COPIES[2][0] + 0x100])
-g.files()
-g.start(2)
-check("a file with one spoilt copy is still there", g.gb.memory[RUPEES] == 0x17 * 3)
-ram = g.off_and_on()
-check("and both copies are good again", all(ram[COPIES[2][0] + i] == ram[COPIES[2][1] + i] for i in range(SIZE)))
-g.off_and_on(spoil=[COPIES[2][0] + 0x100, COPIES[2][1] + 0x200])
-g.files()
-g.down(2)
-g.press("a", wait=60)
-check("a file with both copies spoilt counts as empty", g.gb.memory[MODE] == 5)
-g.off_and_on()
+    # --- copy and erase; the settings stay ------------------------------------------
+    g.files()
+    g.down(3)
+    g.press("a", wait=60)                          # SETTINGS
+    for _ in range(2):
+        g.press("right", wait=60)
+        g.press("down", wait=20)
+    chosen = [g.gb.memory[a] for a in options.AT.values()]
+    g.press("b", wait=60)
+    g.down(4)
+    g.press("a", wait=60)                          # COPY
+    check("COPY", g.gb.memory[MODE] == 3)
+    for button in "down", "a", "down", "a", "right", "a":   # from QUIT to file 1; to file 3; yes
+        g.press(button, wait=60)
+        g.shot()
+    ram = g.off_and_on()
+    copied = [s for s in (1, 2) if ram[COPIES[s][0]:COPIES[s][0] + SIZE] == ram[COPIES[0][0]:COPIES[0][0] + SIZE]]
+    check(f"file 1 was copied to {[s + 1 for s in copied]}", copied == [2])
+    g.files()
+    g.down(4)
+    g.press("right", wait=20)
+    g.press("a", wait=60)                          # ERASE
+    check("ERASE", g.gb.memory[MODE] == 4)
+    for button in "down", "down", "a", "right", "a":        # from QUIT to file 2; yes
+        g.press(button, wait=60)
+        g.shot()
+    m = g.gb.memory
+    after = g.off_and_on()
+    gone = [s for s in range(3) if not any(after[COPIES[s][0]:COPIES[s][0] + SIZE])]
+    left = [s for s in range(3) if after[COPIES[s][0]:COPIES[s][0] + SIZE] == ram[COPIES[s][0]:COPIES[s][0] + SIZE]]
+    check(f"erased: file {[s + 1 for s in gone]}, as before: {[s + 1 for s in left]}", gone == [1] and left == [0, 2])
+    g.files()
+    now = [g.gb.memory[a] for a in options.AT.values()]
+    check(f"the settings are still {chosen}", now == chosen and any(chosen))
 
-# --- copy and erase; the settings stay ------------------------------------------
-g.files()
-g.down(3)
-g.press("a", wait=60)                          # SETTINGS
-for _ in range(2):
-    g.press("right", wait=60)
-    g.press("down", wait=20)
-chosen = [g.gb.memory[a] for a in options.AT.values()]
-g.press("b", wait=60)
-g.down(4)
-g.press("a", wait=60)                          # COPY
-check("COPY", g.gb.memory[MODE] == 3)
-for button in "down", "a", "down", "a", "right", "a":   # from QUIT to file 1; to file 3; yes
-    g.press(button, wait=60)
+    # --- when Link dies ---------------------------------------------------------------
+    g.start(2)
+    m = g.gb.memory
+    g.warp(0x67)
+    m[RUPEES], m[HEALTH] = 0x42, 0
+    g.gb.tick(500, True)
     g.shot()
-ram = g.off_and_on()
-copied = [s for s in (1, 2) if ram[COPIES[s][0]:COPIES[s][0] + SIZE] == ram[COPIES[0][0]:COPIES[0][0] + SIZE]]
-check(f"file 1 was copied to {[s + 1 for s in copied]}", copied == [2])
-g.files()
-g.down(4)
-g.press("right", wait=20)
-g.press("a", wait=60)                          # ERASE
-check("ERASE", g.gb.memory[MODE] == 4)
-for button in "down", "down", "a", "right", "a":        # from QUIT to file 2; yes
-    g.press(button, wait=60)
+    g.down(2)
     g.shot()
-m = g.gb.memory
-after = g.off_and_on()
-gone = [s for s in range(3) if not any(after[COPIES[s][0]:COPIES[s][0] + SIZE])]
-left = [s for s in range(3) if after[COPIES[s][0]:COPIES[s][0] + SIZE] == ram[COPIES[s][0]:COPIES[s][0] + SIZE]]
-check(f"erased: file {[s + 1 for s in gone]}, as before: {[s + 1 for s in left]}", gone == [1] and left == [0, 2])
-g.files()
-now = [g.gb.memory[a] for a in options.AT.values()]
-check(f"the settings are still {chosen}", now == chosen and any(chosen))
+    g.press("a", wait=200)
+    g.off_and_on()
+    g.files()
+    g.start(2)
+    m = g.gb.memory
+    g.shot()
+    check(f"after his death all he had is saved: {m[RUPEES]:02x} Rupees, {m[DEATHS]} death, {m[HEALTH] / 4} hearts",
+          m[RUPEES] == 0x42 and m[DEATHS] == 1 and m[HEALTH] >= 12)
+    if len(sys.argv) > 2:
+        g.save_shots(sys.argv[2])
+    g.close()
+    print(f"{failed} failed")
+    sys.exit(bool(failed))
 
-# --- when Link dies ---------------------------------------------------------------
-g.start(2)
-m = g.gb.memory
-g.warp(0x67)
-m[RUPEES], m[HEALTH] = 0x42, 0
-g.gb.tick(500, True)
-g.shot()
-g.down(2)
-g.shot()
-g.press("a", wait=200)
-g.off_and_on()
-g.files()
-g.start(2)
-m = g.gb.memory
-g.shot()
-check(f"after his death all he had is saved: {m[RUPEES]:02x} Rupees, {m[DEATHS]} death, {m[HEALTH] / 4} hearts",
-      m[RUPEES] == 0x42 and m[DEATHS] == 1 and m[HEALTH] >= 12)
-if len(sys.argv) > 2:
-    g.save_shots(sys.argv[2])
-g.close()
-print(f"{failed} failed")
-sys.exit(bool(failed))
+
+if __name__ == "__main__":
+    main()

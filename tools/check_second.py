@@ -51,6 +51,15 @@ def main():
         g.gb.tick(30, True)
         return out
 
+    def colours(a):
+        """The palettes that a monster has for a while."""
+        out = set()
+        for _ in range(24):
+            g.gb.tick(1, True)
+            if m[0xFF70] & 7 <= 1:                 # else other memory is where objects are
+                out.add(m[a + 0x1C] & 7)
+        return out
+
     def touch(subid):
         a = find(BUBBLE, subid)
         if not g.check(f"a Bubble of kind {subid} is there", a):
@@ -61,11 +70,7 @@ def main():
             g.gb.tick(1, True)
             if subid == BLUE and not m[SWORD_LOST] or subid != BLUE and m[SWORD_LOST]:
                 break
-        colours = {m[a + 0x1C] & 7}
-        for _ in range(24):
-            g.gb.tick(1, True)
-            colours.add(m[a + 0x1C] & 7)
-        return colours
+        return colours(a)
 
     room(0x2C, 0x2D)
     g.shot()
@@ -105,8 +110,8 @@ def main():
             m[OWNED + p // 8] &= ~(1 << p % 8)
 
     for health in (20, 56):                        # the pond, hurt and well
-        g.warp(0x39, 0x70, 0x78)
         m[SWORD_LOST], m[HEALTH] = FOR_GOOD, health
+        g.warp(0x39, 0x70, 0x78)               # she sees him at once
         g.place(0x70, 0x78)
         for _ in range(12):
             g.gb.tick(60, True)
@@ -119,11 +124,7 @@ def main():
     alone(g, {ROPE})
     a = find(ROPE)
     g.check("a Rope stands four times as much", m[a + 0x29] == 8)
-    colours = set()
-    for _ in range(16):
-        g.gb.tick(1, True)
-        colours.add(m[a + 0x1C] & 7)
-    g.check("and flashes", colours == {0, 1, 2, 3})
+    g.check("and flashes", colours(a) == {0, 1, 2, 3})
     g.shot()
 
     room(0x2A)

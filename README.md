@@ -3,10 +3,12 @@
 Rebuilds the original NES adventure inside the *Oracle of Seasons* engine, as a
 Game Boy Color ROM you build yourself from two ROMs you legally own.
 
-**Status:** the ROM builds, boots, and lets you walk the whole first-quest overworld
-and its nine levels, fight the monsters, find and use the items, open the secrets and
-visit the caves: shops, gifts, hints and the money game, and save Zelda. A script plays it
-from the sword to the credits; no person has done so yet.
+**Status:** the ROM builds, boots, and holds both quests from start to finish: the overworld
+and its nine levels, the monsters, items, secrets and caves, and Zelda to save. A script plays
+each quest from the sword to the credits; no person has done so yet.
+
+The second quest begins on a file when its first quest is won, or at once on a new file with
+the name ZELDA.
 
 No game assets live in this repository. ROMs and everything extracted from them
 are ignored by git; keep it that way.
@@ -56,11 +58,14 @@ Other commands inspect the NES data:
     python -m seasonal render  path/to/nes.nes    # build/*.png maps
     python -m seasonal width   path/to/nes.nes    # effect of cropping to 15 columns
 
-Add `--quest 2` for the second quest.
+Add `--quest 2` for the second quest. `build` always makes both.
 
 ## Tests
 
     python -m pytest                              # no ROM needed
+
+Those that play the game look at the first quest; put `QUEST=2` before them for the second.
+
     python tools/crosscheck_6502.py path/to/nes.nes   # needs py65
     python tools/playtest.py build/seasonal.gbc       # needs pyboy, pillow
     python tools/check_caves.py path/to/nes.nes build/seasonal.gbc doors   # or wares, keys
@@ -69,6 +74,8 @@ Add `--quest 2` for the second quest.
     python tools/check_dungeons.py path/to/nes.nes build/seasonal.gbc   # every room of every level
     python tools/play_through.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc   # the whole game
     python tools/dungeon_map.py build/seasonal.gbc 1 level1.png   # a picture of a whole level
+    python tools/check_quests.py build/seasonal.gbc   # files of both quests side by side
+    QUEST=2 python tools/check_second.py path/to/nes.nes build/seasonal.gbc   # what only the second quest has
     python tools/check_map.py build/seasonal.gbc      # the same
     python tools/check_title.py build/seasonal.gbc    # the title screen
     python tools/check_options.py build/seasonal.gbc  # the settings

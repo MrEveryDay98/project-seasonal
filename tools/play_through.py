@@ -26,7 +26,7 @@ from check_caves import FLAGS  # noqa: E402
 from check_map import restart  # noqa: E402
 from check_secrets import Player, act  # noqa: E402
 from playtest import HEALTH, ITEM_B, QUEST, SWORD_LEVEL, TEXT_ACTIVE, play_cave  # noqa: E402
-from seasonal import caves, ending, items, secrets  # noqa: E402
+from seasonal import caves, ending, items, quests, secrets  # noqa: E402
 from seasonal.build import START_ROOM  # noqa: E402
 from seasonal.dungeons import (BLOCK_DOOR, CELLAR_ITEM_AT, CLEAR, GANON, KEY, HEART,  # noqa: E402
                                FALSE_WALL, LADDERS, NOTHING, SIDES, STEP, TRIFORCE, Levels, person)
@@ -199,6 +199,8 @@ def may_open(levels, key):
 # Keys that he has to bring: this level has one more lock than keys, on the NES too. There are
 # some to spare in the levels before it, and the shops have them.
 SPARE = {1: {}, 2: {2: 1}}[QUEST]
+SWORD_AWAY = 0xCC74
+NAME, DEATHS = range(quests.NAME, quests.NAME + 6), quests.DEATHS
 NOBODY = dict(monsters=[])
 NEEDED = {SHOTS: (BOW_ITEM, ARROWS), FEED: (BOMBS,), BLOW: (FLUTE_ITEM,), BY_SILVER: (BOW_ITEM, SILVER)}
 
@@ -606,6 +608,7 @@ class Hero(Arena):
             self.need(f"{name}: {ITEMS[need].name} for {kind.name}", self.has(need))
         ids = {kind.id} | {0x76: {0x77}}.get(kind.id, set())
         self.shots = []
+        self.m[SWORD_AWAY] = 0              # a red Bubble may have it: he finds a blue one first
         left = int("block" in self.levels.places[self.here])
         there = self.m[ENEMIES]
         for _ in range(4):
@@ -629,6 +632,8 @@ class Hero(Arena):
     def finish(self):
         """Zelda, the credits, the title screen, and on with the finished file."""
         m = self.m
+        m[DEATHS] = 7
+        name = [m[a] for a in NAME]
         fire = {DUNGEON_KINDS[0x3F].id}
         for _ in range(60):                          # from below, for beside them is Zelda
             if not (fires := targets(self, fire)):
@@ -660,6 +665,7 @@ class Hero(Arena):
         self.gb.tick(200, True)
         self.need("the finished file starts the second quest",
                   self.state[:2] == (4, START_ROOM) and m[0xC613] == 1)
+        self.check("with its name and deaths", [m[a] for a in NAME] == name and m[DEATHS] == 7)
         self.check("with three hearts and an empty bag",
                    m[HEALTH + 1] == 12 and not m[SWORD_LEVEL] and not m[PIECES] and not self.has(BOW_ITEM))
 
@@ -715,7 +721,8 @@ def main():
     with multiprocessing.Pool() as pool:
         results = pool.map(play, jobs, 1)[::-1]
     for n in only:
-        if MAGIC_KEY not in goods(levels, n) and n < 9 and (traps := Locks(levels, n).traps()):         # Level 8 holds the key to all locks
+        # a level that holds the key to all locks has no traps
+        if MAGIC_KEY not in goods(levels, n) and n < 9 and (traps := Locks(levels, n).traps()):
             print(f"note  Level {n}: keys can run out in {len(traps)} ways, such as "
                   f"{' '.join(min(traps, key=len))}")
         if (shut := Locks(levels, n).one_way()):

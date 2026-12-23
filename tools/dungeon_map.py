@@ -12,9 +12,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
-from playtest import TEXT_ACTIVE, Game  # noqa: E402
+from playtest import QUEST, TEXT_ACTIVE, Game  # noqa: E402
 
 W, H, VIEW_W, VIEW_H, HUD = 240, 176, 160, 128, 16
+HALF = 0x100 * (QUEST - 1)                              # first bank of the quest
+SLOTS = {1: (1, 2, 3, 4, 5, 6, 7, 8, 9), 2: (1, 3, 2, 5, 4, 6, 8, 7, 9)}[QUEST]     # in order of number
 PLANS, PROPERTIES = 0x4F41, {4: 0x4D41, 5: 0x4E41}      # in bank 1
 CAMERA_Y, CAMERA_X, DISABLED, VISIBLE = 0xFFA8, 0xFFAA, 0xCCA4, 0xD01A
 GAP, TITLE = 16, 24
@@ -23,7 +25,7 @@ GAP, TITLE = 16, 24
 def plan(rom, level):
     """The level's 8x8 floor plan, and its cellars."""
     with open(rom, "rb") as f:
-        f.seek(PLANS + 0x80 * (level - 1))
+        f.seek(0x4000 * HALF + PLANS + 0x80 * (level - 1))
         data = f.read(0x80)
     return [data[i:i + 8] for i in range(0, 0x40, 8)], [r for r in data[0x40:] if r]
 
@@ -62,7 +64,7 @@ def photographs(args):
     for group, room in keys:
         if group in PROPERTIES:                 # light the dark ones
             at = PROPERTIES[group] + room
-            g.gb.memory[1, at] = g.gb.memory[1, at] & 0x7F
+            g.gb.memory[HALF + 1, at] = g.gb.memory[HALF + 1, at] & 0x7F
     pictures = {}
     for key in keys:
         g.heal()
@@ -75,7 +77,7 @@ def photographs(args):
 
 
 def main():
-    rom, level, out = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+    rom, level, out = sys.argv[1], SLOTS[int(sys.argv[2]) - 1], sys.argv[3]
     group = 4 if level < 7 else 5
     rows, cellars = plan(rom, level)
     at = {(group, r): (x, y) for y, row in enumerate(rows) for x, r in enumerate(row) if r}

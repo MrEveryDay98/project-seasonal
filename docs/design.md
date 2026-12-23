@@ -33,7 +33,7 @@ raft or ladder.
 
 ## Levels (`seasonal/dungeons.py`)
 
-All nine levels of the first quest are built from `World.dungeon_room` by the same
+All nine levels of each quest are built from `World.dungeon_room` by the same
 code. Only the tables at the top of the file know about particular levels.
 
 - **Room numbers.** Room r of Levels 1-6 is room `$80|r` of group 4, of Levels 7-9 room
@@ -50,8 +50,8 @@ code. Only the tables at the top of the file know about particular levels.
   ladder pass. Level 1's water gets its own blue, since in that tileset it has the
   purplish blue of the walls.
 - **Doors** are the engine's: locked, bombable and shutters, remembered in the room's
-  flags. As in Seasons, an open doorway is a plain gap in the wall. The
-  first quest has no walls that Link can walk through.
+  flags. As in Seasons, an open doorway is a plain gap in the wall. For the walls of the
+  second quest that Link can walk through see below.
 - **The keeper** (interaction `$20`, code in bank `$54`) is one object for whatever the
   engine has no part for: items on the floor or after a fight, old men and their hints,
   bomb upgrades, the hungry Goriya, the gate of Level 9, the way out with a piece of
@@ -66,7 +66,10 @@ code. Only the tables at the top of the file know about particular levels.
 - **Keys** are one shared count, `wDungeonSmallKeys[0]`, as on the NES.
 - **Death** and "save and continue" start again at the entrance of the level.
 - A dying boss sets bit 7 of its room's flags, the bit that also brings out hidden stairs.
-  No boss room has any; the check makes sure.
+  Boss rooms of the second quest have some, and in others a block stands where they appear:
+  there the stairs are ours, with bit 6 (`own stairs`).
+- Seasons keeps a list of its treasure chests and shows them open once a room's item is taken.
+  Both lists are blanked, or its chests would stand in our rooms.
 - The map screen shows each level's real shape, its number, and the boss's room with the
   compass. The number plates are drawn with the game's own font.
 
@@ -83,7 +86,9 @@ all parts at once. A part starts with what the parts before it must end with. It
 lists the ways to run out of keys and the rooms with no way back. There are a few of
 each, all as in the NES maps: spending the first key of Level 6 on the lock between `6A`
 and `7A`, one order of four locks in Level 7, a one-way door in Level 5 and four on the
-west side of Level 9. A key or bombs from a shop gets Link on; saving and continuing at
+west side of Level 9. In the second quest: a lock each in Levels 3 and 6 that is better left
+for later, and one-way walls in Levels 4 and 9. Its Level 3 has one more lock than keys, so
+Link has to bring one from an earlier level or a shop. A key or bombs from a shop gets Link on; saving and continuing at
 the entrance gets him out.
 `tools/dungeon_map.py` draws a whole level from the running game.
 
@@ -96,8 +101,9 @@ the entrance gets him out.
 - The credits are the engine's own: its scenery, timing and music, with the names and the
   closing words read from the NES ROM. A line of the screen holds ten sprites and the
   screen forty, so `_timing` spaces the pages.
-- Lines of the NES ending that promise another quest are left out, since there is no
-  second quest to go to yet; so is the player's name and count of deaths.
+- As on the NES, the first quest's credits promise another quest and show the player's name
+  and number of deaths, and the file then starts the second quest with nothing but those two.
+  The second quest ends with its own words, and starts again.
 - Space: bank `$55`, `$19:7800-79DF` (letters), `$1A:7C00-7DFF` (sprites), `$14:4000-459C`
   (the credits' own lists), `0A:6DD2` (their timing), and patches at `3:5E8A` and `3:62BD`.
 
@@ -166,10 +172,26 @@ $70E0, their pictures in bank $12 from $7C7F, their animations in bank $0C from 
 `tools/check_foes.py` goes to a real room for each kind, lets it hurt Link, beats it
 with the real weapons and checks what is left.
 
-## Quest 2 numbering
+## The second quest (`seasonal/quests.py`, `seasonal/second.py`)
 
-Quest 2 keeps some dungeons in swapped slots (slot 2 is shown as Level 3, and
-so on). Cave indexes refer to slots; use `level_number` for display.
+- **Two games in one.** `build_quest` makes each quest as a ROM of its own, and
+  `quests.join` puts the second into banks `$100-$17F`. The game only sets the low eight bits
+  of a bank; the ninth has an address of its own (`$3000`) and is set when a file is loaded,
+  from `wFileIsHeroGame`. Bank 0 is always in sight and must be the same in both (`join`
+  makes sure); so must bank 7, which is running at that moment. Everything else may differ, so
+  code that only the second quest needs is only in its half. The ROM is 8 MB, the smallest
+  size that has these banks; most of it is empty.
+- **Numbering.** Some levels are kept in swapped slots: slots 1 to 9 are Levels 1, 3, 2, 5, 4,
+  6, 8, 7 and 9. Tables, caves, rooms and parts of the Triforce go by slot; `level_number` is
+  for display.
+- **Walls to walk through** look like any other. `passages` in secrets.py opens the square
+  only while Link is near, before he moves, so nobody else gets through. The same code
+  lets him out of a wall that is a way in from its other side only, and shuts it behind him.
+- **Bubbles.** Blue ones give the sword back, red ones take it until a blue one, a
+  potion, a fairy or a piece of the Triforce gives it back. Ropes flash and take four times as
+  much, and Stalfos throw swords.
+- **"Life or money"** asks for 50 Rupees or a heart container, and opens the way.
+- **The whirlwind** still goes where the first quest had its levels, as on the NES.
 
 ## How the overworld gets into Seasons
 
@@ -275,8 +297,9 @@ save and go on, save and quit, no save, dying, copy, erase, one or both copies s
 
 - `secrets()` lists each: 22 walls to bomb, 16 trees to burn, 4 rocks, a gravestone, 4
   Armos and the recorder's pond, then the bracelet under a statue and the heart container
-  on the coast. That is every one with something behind it in the first quest. Walls and
-  trees that only matter in the second quest look the same but do not react.
+  on the coast. That is every one with something behind it in the first quest; the second has
+  57, many of them for the recorder. What only matters in the other quest looks the same but
+  does not react.
 - Opening one puts a cave mouth ($E8) or stairs ($E7) on the map, plays the secret sound
   and sets bit 6 ($40) of the screen's room flags. Seasons uses bit 4 for "visited" and 5
   for "item taken" there. The room is redrawn from that bit when Link comes back; a rock
@@ -304,7 +327,7 @@ save and go on, save and quit, no save, dying, copy, erase, one or both copies s
 - `caves.py` has one shared cave room, laid out from the tileset of Seasons' fairy
   cave, and a second with three stairs for the caves that lead to one another.
 - `entrances(world)` gives each screen's cave, what hides it, the square of its mouth
-  and where Link comes out. The warps of every first-quest cave exist from the start,
+  and where Link comes out. The warps of every cave exist from the start,
   so opening a secret only takes a door square on the map (see above).
 - People and wares are the ids of Seasons characters who live in rooms this game cannot
   reach. Their code jumps to ours in bank $48, which looks up a script and a picture
@@ -512,11 +535,6 @@ setting can change at any time and counts from the next screen on.
 - `tools/check_look.py` compares every square of the overworld and the floors of the levels
   with the NES, opens every door and secret and looks for tiles that are not the NES's, and
   walks through the menus in both looks to find what is still Seasons'.
-
-## Next
-
-The second quest: its levels are read (`--quest 2`) but not built, and a finished file starts
-the first one again.
 
 ## Sources
 

@@ -163,6 +163,8 @@ def doors(g, world, check):
             g.place((y + 1) * 16 + 8, x * 16 + 8)
             g.press("up", hold=30, wait=190)
         else:
+            g.place(0x98, 0x78)                # he may have come out right there
+            g.gb.tick(4, True)
             m[LAYOUT + at], m[COLLISION + at] = DOORS[0], 0
             g.place(y * 16 + 8, x * 16 + 8)
             g.gb.tick(190, True)

@@ -173,13 +173,14 @@ def play_monsters(g, check):
     g.shot()
     check("pushing a gravestone wakes a Ghini",
           before == 1 and [f[0] for f in g.monsters()] == [ghini] * 2)
-    g.warp(0x0B, 0x88, 0x78)
+    room, y, x = {1: (0x0B, 0x68, 0x88), 2: (0x1C, 0x68, 0x68)}[QUEST]
+    g.warp(room, 0x88, 0x78)
     g.heal()
-    g.place(0x74, 0x88)
+    g.place(y + 12, x)
     g.press("up", hold=30, wait=90)
     g.shot()
     check("touching a statue wakes one Armos",
-          sum(f[0] == armos and f[2] > 8 for f in g.monsters()) == 1 and not g.solid(0x68, 0x88))
+          sum(f[0] == armos and f[2] > 8 for f in g.monsters()) == 1 and not g.solid(y, x))
     g.heal()
 
 

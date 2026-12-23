@@ -160,7 +160,7 @@ def room_layout(room, doors, moat, start=False):
                 out[y][x] = TORCH
     if start or room["item"] == TRIFORCE:       # torches on the wall beside the doors
         for n, side in enumerate(SIDES):
-            if doors[side] != "wall" and not (start and side == "S"):
+            if doors[side] not in ("wall", FALSE_WALL) and not (start and side == "S"):
                 x, y = DOOR_AT[side]
                 for i in (-2, 2):
                     out[y + i * (n & 1)][x + i * (not n & 1)] = WALL_TORCH + n

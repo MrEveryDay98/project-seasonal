@@ -10,7 +10,8 @@ The tiles have the same numbers in both, so the notes can be laid side by side. 
 is entered: one for each kind of monster in each level, and outdoors for each kind with each
 fourth palette, and all that have a boss. Where something flashes a tile has several sets of
 colours; it fails if ours has a set that the NES has not. A few looks do not catch everything:
-what one tile of a monster has the others may have, and what has three sets goes through all
+what one tile of a monster has the others may have, and so may the same tile in another room
+of the level; what has three sets goes through all
 four palettes. OUT.json holds numbers of tiles and
 colours, no pictures; it is made from the user's ROM, so keep it out of the repository.
 """
@@ -75,6 +76,8 @@ def shapes(nes):
 
 
 # -- the NES -------------------------------------------------------------------
+QUEST_NUMBERS = 0x62D                   # one for each file
+
 
 class Nes:
     def __init__(self, path):
@@ -85,6 +88,7 @@ class Nes:
                 ("SELECT", 20), ("START", 80), ("START", 250):          # a file, and into it
             self.step(6, getattr(cynes, "NES_INPUT_" + button))
             self.step(wait)
+        self.n[QUEST_NUMBERS] = QUEST - 1
         self.number = self._table()
 
     def step(self, frames=1, button=0):
@@ -240,6 +244,7 @@ def compare(path, rom, *files):
             if want is None:                    # the NES did not show it here
                 continue
             allowed = set().union(*(known.get((name, t), ()) for t in {tile} | family[tile]))
+            allowed |= set().union(*(sets for (n, t), sets in known.items() if t == tile and n[0] == name[0]))
             if len(allowed) > 2:
                 allowed |= rows
             other = {h for h in have if not any(all(not x or not y or x == y for x, y in zip(h, a)) for a in allowed)}

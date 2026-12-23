@@ -579,7 +579,7 @@ def level_map(look, t, rom):
     look.header("gfx", [(0x8000, 0, items), (0x80C0, 0, nes_tile(rom, 0x2E)), (0x8800, 0, data),
                         *screen.parts()], 0x0F, keep=True)
     for level in range(1, 10):
-        name = b"".join(t.letter(c, 1, 0) for c in f"LEVEL-{level}")
+        name = b"".join(t.letter(c, 1, 0) for c in f"LEVEL-{look.world.level_number(level)}")
         look.header("gfx", [(0x8C00, 0, name)], 0x10 + level)
     plain, orange = (BLACK, WHITE, WHITE, BLUE), (BLACK, WHITE, ORANGE, BLUE)
     look.palettes({0: plain, 1: plain, 2: orange, 3: plain, 4: orange, 5: orange, 6: plain, 7: plain}, 0x09)

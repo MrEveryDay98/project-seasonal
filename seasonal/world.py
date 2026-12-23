@@ -144,13 +144,56 @@ class World:
 
     def cave_text(self, cave):
         """What the person in a cave says, as one line in capitals."""
-        selector = self.rom.read(1, 0x85A2 + cave - 0x10, 1)[0] & 0x3F
+        return self._line(self.rom.read(1, 0x85A2 + cave - 0x10, 1)[0] & 0x3F)
+
+    def cave_replies(self, cave):
+        """What is said for each of the three prices in the caves that sell advice."""
+        return [self._line(s) for s in self.rom.read(1, 0x893B + 3 * (cave - 0x1B), 3)]
+
+    def cave_wares(self, cave):
+        """The three things on offer in a cave as (item id or None, price)."""
+        at = 3 * (cave - 0x10)
+        items = [self.attrs(0, at + i)[4] & 0x3F for i in range(3)]
+        return [(None if n == 0x3F else n, self.attrs(0, at + 60 + i)[4])
+                for i, n in enumerate(items)]
+
+    def _line(self, selector):
         at, text = self.rom.word(1, 0x8000 + selector), ""
         for c in self.rom.read(1, at, 200):
             text += TEXT_CHARS[c & 0x3F] + (" " if c & 0xC0 else "")
             if c & 0xC0 == 0xC0:           # the top bits mark the end of a line
                 return " ".join(text.split())
         raise ValueError(f"no end to the text of cave {cave:02x}")
+
+    def entrance(self, room):
+        """How a screen's cave or level is entered in the first quest, or None:
+        (kind, square, square where Link comes out), on the full 16-wide screen.
+        For a secret, the square is where its stairs or hole appear."""
+        a, r = self.attrs(0, room), self.overworld_room(room)
+        if not r["cave"] or a[5] & 0x80:          # the top bit: second quest only
+            return None
+        out = r["exit_x"], r["exit_y"]
+        dark = self._ow_square(0x0C)[1]
+        if r["grid"][out[1]][out[0]] == dark or room == 0x1A:   # 1A: behind the falls
+            return "open", out, out
+        squares = {kind: (x, y) for x, y, kind in r["special"]}
+        for kind in "bombable wall", "burnable tree":
+            if kind in squares:
+                return kind, squares[kind], out
+        places = self.levels[0][0x29:0x2D]
+        at = places[a[5] >> 4 & 3]
+        at = at >> 4, (at & 15) - 4
+        for kind in "push rock", "push gravestone":
+            if kind in squares:
+                return kind, at, out
+        ids, columns = self.rom.read(4, 0x8CB2, 7), self.rom.read(4, 0x8CB9, 7)
+        if room in ids:
+            return "armos", (columns[ids.index(room)] >> 4, 4), out
+        return "flute", at, out
+
+    def roads(self):
+        """The four screens joined by the caves with three stairs, in order."""
+        return tuple(self.levels[0][0x34:0x38])
 
     # -- interpretation ----------------------------------------------------
     def tile_walkable_ow(self, tile):

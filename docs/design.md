@@ -280,6 +280,22 @@ hand out the same things. Better kinds are never replaced by worse ones.
   cave shows its own screen. Rooms $80 and up show the game's dungeon map.
 - Pop-ups and place names are turned off. `tools/check_map.py` tests the screen.
 
+## Title screen (`seasonal/title.py`)
+
+- The NES title laid out again for 20x18 tiles: cliffs at the sides, a waterfall, a frame of
+  vines, the name on a Triforce, the sword, the same words. The name (without "Oracle of
+  Seasons"), the cliffs and the water are Seasons' tiles; vines, sword, foam, waves and
+  letters are the NES's. The NES name is 18 tiles wide, so with it neither the frame nor
+  the cliffs would fit.
+- `compose()` draws the picture dot by dot, `pack()` makes tiles and palettes of it and
+  fails if a square has more than four colours. Everything goes to bank $5B.
+- The water's tile is redrawn one line lower every other frame. The foam and four waves
+  that grow on their way down are sprites, with the NES's shapes. The Triforce's colour
+  runs through eight steps.
+- Hooks in bank 3: the picture (4DBD), the sprites of every frame (4D8E), and the end of the
+  intro (5241), which used to scroll up a tree to Seasons' name.
+- `tools/check_title.py` boots with and without touching a button.
+
 ## Next
 
 1. The ending: Level 9 has Ganon and Zelda, but nothing happens after

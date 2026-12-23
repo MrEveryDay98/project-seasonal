@@ -1,5 +1,6 @@
 """Tests for the outline and shading of NES sprites; made-up shapes, no game data."""
 from seasonal import finish
+from seasonal.drawings import DRAWINGS, drawing
 from seasonal.finish import DARK, EDGED, LIGHT, MAIN, Finish
 
 
@@ -37,3 +38,10 @@ def test_every_picture_fits_its_box_with_an_outline_all_around():
         out = finish.finish([row[:8] for row in full], how)
         assert (len(out), len(out[0])) == (16, 8)
         assert all(c in (0, DARK) for c in out[0] + out[15])
+
+
+def test_drawings_fill_one_sprite():
+    for name in DRAWINGS:
+        rows = drawing(name)
+        assert [len(row) for row in rows] == [8] * 16
+        assert finish.dots(finish.tiles(rows)) == rows

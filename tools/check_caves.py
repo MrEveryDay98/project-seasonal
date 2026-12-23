@@ -178,9 +178,10 @@ def doors(g, world, check):
         for k, (x, y) in enumerate(caves.ROAD_STAIRS):
             g.warp_in(r)
             g.place(y * 16 + 24, x * 16 + 8)
-            g.press("up", hold=30, wait=100)
-            g.peace()
-            g.gb.tick(60, True)
+            g.press("up", hold=30, wait=0)
+            for _ in range(16):
+                m[INVINCIBLE] = 60             # nor a shot that outlives who fired it
+                g.gb.tick(10, True)
             to = roads[(i + k + 1) % 4]
             ex, ey = spots[to]
             check(f"road {k + 1} from {r:02x} comes out in {to:02x} (got {g.state[1]:02x})",

@@ -200,10 +200,9 @@ class Hero(Arena):
 
     def cave(self, room):
         """Into the cave of a screen, whatever hides it."""
-        w, (_, how, _, _) = self.outside, self.outside.entrances[room]
-        w.go(room)
+        w, (_, how, (x, y), (ex, ey)) = self.outside, self.outside.entrances[room]
+        w.go(room, (ey + (how == "bombable wall")) << 4, ex << 4)
         if how == "open":
-            y, x = divmod(w.entrances[room][2][1] * 16 + w.entrances[room][2][0], 16)
             w.place(y * 16 + 0x18, x * 16 + 8)
             w.peace()
             w.press("up", hold=40, wait=150)

@@ -111,6 +111,7 @@ def feed(g, a):
     dy, dx = ((-1, 0), (0, 1), (1, 0), (0, -1))[side]
     y, x = m[a + 0x0B] + 34 * dy, m[a + 0x0D] + 34 * dx
     if not (0x24 <= y <= 0x8C and 0x24 <= x <= 0xCC):
+        g.stand(0x90 if m[a + 0x0B] < 0x58 else 0x20, 0x78, 0)      # or it stays in its corner
         g.gb.tick(4, True)
         return
     g.hold(BOMBS)

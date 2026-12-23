@@ -253,6 +253,8 @@ def install(gb, world, ts, start):
     _dungeon_data(gb, levels)
     _shared_keys(gb)
     _names(gb)
+    # Seasons' minecarts and magnet balls stay in its own levels
+    gb.write(0x15, 0x4EC6, ptr(NO_THINGS) * 12, expect=ptr(NO_THINGS))
     gb.write(1, 0x5DBF, ptr(0x5DC9))      # no endless corridors in group 5
     _warps(gb, levels)
     texts = Texts(gb)
@@ -262,6 +264,9 @@ def install(gb, world, ts, start):
     ending.install(gb, world.rom, texts, KEEPER, BOX, MUSIC[9], start, world.quest == 2)
     texts.write()
     return levels
+
+
+NO_THINGS = 0x4EDE                    # the list of Level 0's things, which is empty
 
 
 def monsters(world):

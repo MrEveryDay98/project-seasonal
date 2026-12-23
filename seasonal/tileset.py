@@ -632,15 +632,35 @@ class Tileset:
         self.gfx = dict(zip(free, extra))
         self.slot = {t: where[t] for t in self.tiles if t in where}
         self.slot.update((t, s) for s, t in self.gfx.items())
+        # The game draws what Link pushes from the ground's own tiles: a column of two and the
+        # next column, from an even number that sprites can reach. So the gravestone has a set.
+        spare = [s for s in free[len(extra):] if s >= 0x80]
+        self.stone = next(s for s in spare if s % 2 == 0 and {s + 1, s + 2, s + 3} <= set(spare))
+        grave = next(q for table in self.metatiles for (_, _, q), i in table.items() if i == GRAVE_ID)
+        for s, n in zip((0, 1, 2, 3), (0, 2, 1, 3)):
+            tile, attr = grave[n]
+            self.gfx[self.stone + s] = _turned(tile, attr)
 
     def mappings(self, region):
         """The engine's 2 KiB metatile table for one region."""
         out = bytearray(2048)
         for (_, _, quads), i in self.metatiles[region].items():
+            if i == GRAVE_ID:
+                quads = [(self.stone + s, attr & ~0x60) for s, (_, attr) in zip((0, 2, 1, 3), quads)]
             for n, (t, attr) in enumerate(quads):
                 out[i * 8 + n] = t if isinstance(t, int) else self.slot[t]
                 out[i * 8 + 4 + n] = attr | 0x08         # VRAM bank 1
         return bytes(out)
+
+
+def _turned(tile, attr):
+    """The tile as it looks with these attributes: 0x20 mirrored, 0x40 upside down."""
+    rows = [tile[i:i + 2] for i in range(0, 16, 2)]
+    if attr & 0x40:
+        rows.reverse()
+    if attr & 0x20:
+        rows = [bytes(int(f"{b:08b}"[::-1], 2) for b in row) for row in rows]
+    return b"".join(rows)
 
 
 def compress_layouts(layouts):

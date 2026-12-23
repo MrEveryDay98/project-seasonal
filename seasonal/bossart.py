@@ -49,7 +49,7 @@ def _load(path, md5s, what, art=None):
     return gb
 
 
-def choose(nes, seasons, style="nes", ages=None, awakening=None):
+def choose(nes, seasons, style="seasons", ages=None, awakening=None):
     """Patra's and Lanmola's art. `ages` and `awakening` are paths of extra ROMs."""
     if style not in ("nes", "seasons"):
         raise ValueError(f"unknown boss art: {style}")

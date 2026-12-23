@@ -125,30 +125,28 @@ class Locks:
         return stuck
 
     def one_way(self):
-        """Rooms that may leave no way back to the entrance without a key or a bomb, once
-        Link has come in by one door."""
-        doors = self.levels.doors_of
+        """Doors that let Link through but not back, with no way round to the entrance
+        except through a lock or a cracked wall (which he may have opened by then)."""
+        def leaves(k, side):
+            kind = self.levels.doors_of(k)[side]
+            return kind != "wall" and (kind != "shutter" or may_open(self.levels, k))
         shut = []
         for k in self.rooms:
             for side in SIDES:
-                came = k[0], k[1] + STEP[side]
-                kind = doors(k)[side]
-                if came not in self.rooms or kind == "wall":
+                to = k[0], k[1] + STEP[side]
+                if to not in self.rooms or not leaves(k, side) or leaves(to, OPPOSITE[side]):
                     continue
-                there, todo = set(), [k]
+                there, todo = set(), [to]
                 while todo:
                     q = todo.pop()
-                    if q in there:
-                        continue
-                    there.add(q)
-                    todo += self.stairs.get(q, [])
-                    for s in SIDES:
-                        to, way = (q[0], q[1] + STEP[s]), doors(q)[s]
-                        if to in self.rooms and (way == "open" or way == "shutter" and may_open(self.levels, q)
-                                                 or (q, s) == (k, side) and way != "shutter"):
-                            todo.append(to)
+                    if q not in there:
+                        there.add(q)
+                        todo += self.stairs.get(q, []) + [
+                            (q[0], q[1] + STEP[s]) for s in SIDES if leaves(q, s)
+                            and self.levels.doors_of(q)[s] in ("open", "shutter")
+                            and (q[0], q[1] + STEP[s]) in self.rooms]
                 if self.start not in there:
-                    shut.append(f"{came[1] & 127:02x}>{k[1] & 127:02x}")
+                    shut.append(f"{k[1] & 127:02x}>{to[1] & 127:02x}")
         return shut
 
     def wise(self, opened, extra):
@@ -634,7 +632,7 @@ def main():
             print(f"note  Level {n}: keys can run out in {len(traps)} ways, such as "
                   f"{' '.join(min(traps, key=len))}")
         if (shut := Locks(levels, n).one_way()):
-            print(f"note  Level {n}: no way back but with a key, a bomb or by saving: {' '.join(shut)}")
+            print(f"note  Level {n}: one-way doors with no way round but by a key, a bomb or saving: {' '.join(shut)}")
     for failures, _, notes in results:
         print("\n".join(["note  " + n for n in notes] + ["FAIL  " + f for f in failures]))
     failed = sum(len(r[0]) for r in results)

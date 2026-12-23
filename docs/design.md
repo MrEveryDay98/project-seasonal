@@ -80,7 +80,11 @@ groups `$02` and `$3A`, name plates `28:5646-628F`. Small patches: `1:5DBF`, `2:
 item, block, staircase and ditch, and plays Level 1 from start to end.
 `tools/play_through.py` plays the whole game, the ending included, one part per level and
 all parts at once. A part starts with what the parts before it must end with. It also
-lists the ways to run out of keys and the rooms with no way back.
+lists the ways to run out of keys and the rooms with no way back. There are a few of
+each, all as in the NES maps: spending the first key of Level 6 on the lock between `6A`
+and `7A`, one order of four locks in Level 7, a one-way door in Level 5 and four on the
+west side of Level 9. A key or bombs from a shop gets Link on; saving and continuing at
+the entrance gets him out.
 `tools/dungeon_map.py` draws a whole level from the running game.
 
 ### The ending (`seasonal/ending.py`)

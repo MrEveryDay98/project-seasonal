@@ -42,6 +42,8 @@ SOURCE = f"""
 ; ---- a room's layout has just been read
 room:
     push de
+    ld a,$FF                    ; so that everything starts afresh
+    ld (wGroup),a
     call find
     jr nc,roomdone
     push hl
@@ -50,6 +52,10 @@ room:
     and {OPENED}
     jr z,roomdone
     ld a,(hl+)
+    cp {ROCK}
+    jr z,moved_on
+    cp {GRAVE}
+    jr z,moved_on
     cp {TUNE}
     jr nz,roomdoor
     push hl                     ; the pond stays empty
@@ -68,6 +74,24 @@ notwet:
     ld a,l
     cp $B0
     jr nz,empty
+    pop hl
+    jr roomdoor
+moved_on:                       ; what was pushed is not back in the way
+    push hl
+    ld c,(hl)
+    inc hl
+    inc hl
+    inc hl
+    ld b,$CF
+    ld a,(bc)
+    ld e,a
+    ld a,(hl)
+    ld (bc),a
+    ld a,c
+    sub $10
+    ld c,a
+    ld a,e
+    ld (bc),a
     pop hl
 roomdoor:
     inc hl
@@ -974,7 +998,7 @@ def _things(gb, at):
     code, _ = assemble(f"ld e,{BANK}\n ld hl,{at['objects']}\n jp $008A", 0)
     gb.write(8, 0x5138, code, expect=b"\xFA\x02\xCC")
     looks = 0x7F00
-    raft, ladder = (bytes([items.SHEET, 2 * items.ICONS[n][0], items.GOLD << 4])
+    raft, ladder = (bytes([items.SHEET, 2 * items.ICONS[n].slot, items.PALETTES[n] << 4])
                     for n in ("raft", "ladder"))
     gb.write_free(0x3F, looks, raft + ladder + bytes([0, 0x28, 0x11]))
     gb.write(0x3F, 0x6424 + 3 * THING, bytes([looks & 0xFF, 0x80, looks >> 8]),

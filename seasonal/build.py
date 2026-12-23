@@ -33,7 +33,7 @@ def build(world, seasons_path):
     write_layouts(gb, GROUP, LAYOUT_BANK, *compress_layouts(ts.layouts))
     _tileset(gb, ts)
     _blank_group(gb, ts.regions)
-    items.install(gb)
+    items.install(gb, world.rom)
     secrets.install(gb, world, ts)
     caves.install(gb, world, ts)
     enemies.install(gb, world, ts)

@@ -80,10 +80,18 @@ class Dungeon(Game):
     def flags(self):
         return self.gb.memory[0xC500 + (self.state[0] & ~2) * 0x100 + self.state[1]]
 
+    def item_place(self, key):
+        """Where the item of a room lies now: a monster may have carried it off."""
+        m = self.gb.memory
+        for a in range(0xD240, 0xE040, 0x100):
+            if m[a] and m[a + 1] == 0x60:
+                return m[a + 0x0B], m[a + 0x0D]
+        return self.levels.item_at(key)
+
     def take_item(self, key):
         self.clear()
         self.heal()
-        self.place(*self.levels.item_at(key))
+        self.place(*self.item_place(key))
         self.gb.tick(40, True)
         self.close_text()
         return bool(self.flags() & 0x20)

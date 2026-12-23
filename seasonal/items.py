@@ -15,7 +15,7 @@ secrets.py.
 import re
 from typing import NamedTuple
 
-from . import bossart, bosses, finish
+from . import bossart, bosses, finish, pause
 from .art import decompress
 from .asm import assemble
 from .drawings import drawing
@@ -345,11 +345,10 @@ def _objects(gb, words):
 # --- what it does when given, and in the menu -----------------------------------
 
 GETITEM = 0x4C                       # sound
-SUBSCREEN = [                        # (treasure, row and column) in the second menu page
-    (MAGIC_KEY, 0x01), (BOOK, 0x04), (LETTER, 0x07), (POTION, 0x0A),
-    (SECOND_DOSE, 0x0A),
-    (RAFT, 0x31), (LADDER, 0x34), (ARROWS, 0x37), (SILVER_ARROWS, 0x37),
-    (BLUE_RING, 0x3A), (RED_RING, 0x3A),
+CARRIED = [                          # (treasure, place) on the second page of the menu
+    (SHIELD, 0), (BLUE_RING, 1), (RED_RING, 1), (POTION, 2), (SECOND_DOSE, 2),
+    (MAGIC_KEY, 3), (LETTER, 4), (RAFT, 5), (LADDER, 6), (ARROWS, 7), (SILVER_ARROWS, 7),
+    (BOOK, 8),
 ]
 
 
@@ -402,62 +401,13 @@ def _menu(gb, words, borrowed):
     flag(RED_RING, 0x24, RED, 0, 0, name("Red Ring", "Quarters all harm."))
     flag(POTION, 0x20, BLUE, 0x21, BLUE, name("Blue Potion", "Saves you once."))
     flag(SECOND_DOSE, 0x20, RED, 0x21, RED, name("Red Potion", "Saves you twice."))
-    _last_page(gb, name("Triforce", "One piece of eight."))
-    listing = b"".join(bytes([t, at, 1 + at_n]) for (t, at), at_n in
-                       zip(SUBSCREEN, _slots()))
-    gb.write(2, 0x5D70, (listing + b"\0").ljust(0x52, b"\0"), expect=b"\x54\x01\x00\x2E")
-
-
-def _last_page(gb, piece):
-    """The third page: the pieces of the Triforce and the way to save. Seasons kept its
-    essences there, the season and pieces of heart, and those are gone."""
-    a, b = (0xA0 + ICONS["triforce"].slot + i for i in (0, 1))
-    at = 0x7F80
-    code, _ = assemble(f"""
-        ld a,2                  ; the cursor on the right starts at, and keeps to, "save"
-        ld ($CBB9),a
-        ld b,8
-    each:
-        push bc
-        ld a,b
-        dec a
-        ld hl,$C6BB             ; wEssencesObtained
-        call $0205              ; checkFlag
-        jr z,next
-        pop bc
-        push bc
-        ld c,b
-        ld b,0
-        ld hl,$5C51             ; where the first one is drawn, less one entry
-        add hl,bc
-        add hl,bc
-        ld a,(hl+)
-        ld e,a
-        ld d,(hl)
-        ld hl,look
-        call $5CCF              ; drawTreasureDisplayDataToBg
-    next:
-        pop bc
-        dec b
-        jr nz,each
-        ld hl,$D0CD             ; where pieces of heart were counted
-        ld bc,$0606
-        call $5CB8              ; fillRectangleInTileMapWithMenuBlock
-        or 1
-        ret
-    look:
-        db {a},{PALETTES["triforce"]},{b},{PALETTES["triforce"]},$FF""", at)
-    gb.write_free(2, at, code)
-    gb.write(2, 0x5C1E, b"\xCD" + at.to_bytes(2, "little"), expect=b"\xCD\xF0\x58")
-    gb.write(2, 0x5C9D, bytes([piece] * 8), expect=bytes(range(1, 9)))
-    gb.write(2, 0x58F0, b"\xF6\x01\xC9", expect=b"\xFA\x50\xCC")      # no season
-    gb.write(2, 0x58D7, b"\x3E\x02" + bytes(8), expect=b"\x81\xE6\x03\xBB\x28\xFA")
-
-
-def _slots():
-    """A number per place in the menu; things that share a place share its text."""
-    places = list(dict.fromkeys(at for _, at in SUBSCREEN))
-    return [places.index(at) for _, at in SUBSCREEN]
+    for level, text in enumerate((name("Small Shield", "Stops what it can."),
+                                  name("Magical Shield", "Stops magic, too."))):
+        gb.write(0x3F, 0x708E + 7 * level + 5, bytes([0xFF, text]), expect=b"\0")   # no "L-1"
+    piece = PALETTES["triforce"]
+    n = 0xA0 + ICONS["triforce"].slot
+    texts = [0] + [name("Triforce", f"{c} of 8 pieces.") for c in range(1, 8)]
+    pause.install(gb, CARRIED, (n, piece, n + 1, piece), texts + [name("Triforce", "It is whole!")])
 
 
 # --- using them ---------------------------------------------------------------

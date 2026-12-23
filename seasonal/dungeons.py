@@ -37,11 +37,15 @@ SIDES = "NESW"                    # the order of the game's own tile ids and fla
 STEP = dict(N=-16, E=1, S=16, W=-1)
 DOOR_AT = dict(N=(7, 0), E=(14, 5), S=(7, 10), W=(0, 5))
 WALL, OUTER = 0xB0, (0xB8, 0xB9, 0xBA, 0xBB)
-FLOOR, BLOCK, STATUE, WATER = 0xA0, 0x1D, 0x26, 0xFD
+FLOOR, BLOCK, STATUE = 0xA0, 0x1D, 0x26
+# What only the stepladder crosses: (its squares, the tileset whose colours it has).
+WATER, LAVA = ((0xFD,), 0x36), ((0x61, 0x62, 0x63, 0x64, 0x65), 0x41)
+MOAT = {1: WATER, 2: WATER, 3: WATER, 4: WATER, 5: LAVA, 6: LAVA, 7: WATER, 8: WATER, 9: LAVA}
 STAIRS, HIDDEN_STAIRS, PUSH_BLOCK, FIRE, TORCH = 0x45, 0x43, 0x1C, 0x09, 0x08
 CRACKED, LOCKED, SHUTTER, WALL_TORCH = 0x30, 0x70, 0x78, 0xBC
 SQUARES = {0x24: FLOOR, 0x68: FLOOR, 0x74: FLOOR, 0x70: STAIRS, 0x94: STATUE, 0xB4: STATUE,
-           0xB0: BLOCK, 0xF4: WATER}
+           0xB0: BLOCK}
+DITCH = 0xF4
 SPITTING = {0x23, 0x24}           # floors whose statues shoot at Link
 OPEN = {0x24, 0x68, 0x74}
 LOCKS = {"key", "key 2"}
@@ -76,11 +80,15 @@ def fit(grid):
         uneven = sum(mirror.get(row[c[x]], row[c[x]]) != row[c[12 - x]]
                      for row in first for x in range(6))
         doubled = sum(row[k] in (0x70, 0x94, 0xB4) for row in first)
-        return uneven + 20 * doubled, abs(2 * k - 11), k
+        crossed = sum(row[k] == DITCH and row[k - 1] in OPEN and row[k + 1] in OPEN
+                      for row in first if 0 < k < 11)
+        return uneven + 20 * (doubled + crossed), abs(2 * k - 11), k
     k = min(range(12), key=lopsided)
 
-    def busy(y):
-        return sum(t not in OPEN for t in first[y]), abs(y - 3) * -1, y
+    def busy(y):                          # the ladder is only one square long
+        crossed = sum(first[y][x] == DITCH and first[y - 1][x] in OPEN and first[y + 1][x] in OPEN
+                      for x in range(12) if 0 < y < 6)
+        return crossed, sum(t not in OPEN for t in first[y]), abs(y - 3) * -1, y
     a, b = min((0, 1, 2), key=busy), min((4, 5, 6), key=busy)
     rows = [y for y in range(7) for _ in range(1 + (y in (a, b)))]
     return columns(k), rows
@@ -99,7 +107,7 @@ def person(room):
     return next((m for m in room["monsters"] if m == 0x36 or 0x4B <= m <= 0x52), None)
 
 
-def room_layout(room, doors, start=False):
+def room_layout(room, doors, moat, start=False):
     """The 15x11 squares of a room, and where its movable things go."""
     xs, ys = fit(room["grid"])
     out = [bytearray(16) for _ in range(ROWS)]
@@ -108,7 +116,9 @@ def room_layout(room, doors, start=False):
     for j, y in enumerate(ys, 1):
         out[j][0], out[j][14] = WALL + 3, WALL + 1
         for i, x in enumerate(xs, 1):
-            out[j][i] = SQUARES[room["grid"][y][x][0]]
+            tile = room["grid"][y][x][0]
+            # no pattern to the bubbles, as in the original's own pools
+            out[j][i] = moat[(i * i * 3 + j * 7 + i * j) % 11 % len(moat)] if tile == DITCH else SQUARES[tile]
     for n, side in enumerate(SIDES):
         kind, (x, y) = doors[side], DOOR_AT[side]
         if kind == "wall":
@@ -196,7 +206,8 @@ class Levels:
         self.start = {n: (group_of(n), 0x80 | world.levels[n][0x2F]) for n in range(1, 10)}
         self.layouts, self.places = {}, {}
         for key, room in self.rooms.items():
-            grid, self.places[key] = room_layout(room, self.doors_of(key), key in self.start.values())
+            grid, self.places[key] = room_layout(room, self.doors_of(key), MOAT[self.level_of[key]][0],
+                                                key in self.start.values())
             self.layouts[key] = b"".join(bytes(row) for row in grid)
         for key, room in self.cellars.items():
             self.layouts[key] = picture(CELLAR if room["cellar"] else PASSAGE)
@@ -251,6 +262,7 @@ def install(gb, world, ts):
 def _rooms(gb, levels):
     looks = {n: gb.read(4, 0x4C84 + 8 * i, 8) for n, i in LOOKS.items()}
     cellar = gb.read(4, 0x4C84 + 8 * CELLAR_LOOKS[0], 8)
+    _moats(gb, looks)
     for level, look in looks.items():
         layouts = bytes([LAYOUT_GROUPS[group_of(level)]])
         gb.write(4, 0x4C84 + 8 * (TILESETS + level),
@@ -271,6 +283,18 @@ def _rooms(gb, levels):
             gb.write(4, music[group] + r, bytes([MUS_CELLAR if under else MUSIC[level]]))
             gb.write(1, properties[group] + r, bytes([0 if under else _properties(
                 levels.rooms[key], r & 0x7F == levels.world.levels[level][0x30])]))
+
+
+def _moats(gb, looks):
+    """Give the ditches the right blue or red. The colours are in the last palette of
+    most tilesets, together with plants that our rooms do not have."""
+    def last_palette(look):
+        header = int.from_bytes(gb.read(1, 0x6290 + 2 * look[4], 2), "little")
+        return int.from_bytes(gb.read(1, header + 1, 2), "little") + 5 * 8      # of 2-7
+    colours = {at: gb.read(0x16, last_palette(gb.read(4, 0x4C84 + 8 * at, 8)), 8) for _, at in (WATER, LAVA)}
+    for level, look in looks.items():
+        if level in (5, 6, 8, 9):
+            gb.write(0x16, last_palette(look), colours[MOAT[level][1]])
 
 
 def _properties(room, goal):

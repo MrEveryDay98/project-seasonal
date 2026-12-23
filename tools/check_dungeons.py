@@ -83,6 +83,44 @@ class Dungeon(Game):
         return bool(self.flags() & 0x20)
 
 
+def ways(grid, starts, solid, ditch):
+    """What can be reached from each start, with the ladder over single squares of ditch."""
+    def reach(at):
+        seen, todo = set(), [at]
+        while todo:
+            x, y = p = todo.pop()
+            if p in seen:
+                continue
+            seen.add(p)
+            for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
+                for n in (1, 2):
+                    q = x + dx * n, y + dy * n
+                    if not (0 <= q[1] < len(grid) and 0 <= q[0] < len(grid[0])):
+                        break
+                    if grid[q[1]][q[0]] in ditch and n == 1:
+                        continue
+                    if grid[q[1]][q[0]] not in solid and grid[q[1]][q[0]] not in ditch:
+                        todo.append(q)
+                    break
+        return seen
+    return [[b in reach(a) for b in starts] for a in starts]
+
+
+def check_ways(g, key):
+    """The same doors must lead to the same doors as on the NES, blocks in place."""
+    levels = g.levels
+    room, grid = levels.rooms[key], levels.layouts[key]
+    ours = [grid[y * 16 + 1:y * 16 + 14] for y in range(1, 10)]
+    theirs = [[t[0] for t in row] for row in room["grid"]]
+    sides = [s for s in SIDES if room["doors"][s] != "wall"]
+    at = dict(N=(6, 0), E=(12, 4), S=(6, 8), W=(0, 4))
+    nes = dict(N=(5, 0), E=(11, 3), S=(5, 6), W=(0, 3))
+    ditch = {0xFD, 0x61, 0x62, 0x63, 0x64, 0x65}
+    g.check(f"Level {levels.level_of[key]} room {room['room']:02x}: the ways between the doors",
+            ways(ours, [at[s] for s in sides], {0x1D, 0x1C, 0x26, 8, 9}, ditch)
+            == ways(theirs, [nes[s] for s in sides], {0xB0, 0x94, 0xB4}, {0xF4}))
+
+
 def check_room(g, key):
     levels, m = g.levels, g.gb.memory
     room, start = levels.rooms[key], key in levels.start.values()
@@ -99,6 +137,7 @@ def check_room(g, key):
         want["key 2"] = want["key"]
         if not (start and side == "S"):
             g.check(f"{name}: {kind} {side} is tile {tile:02x}", tile in want[kind])
+    check_ways(g, key)
     # The floor: every NES square, wherever it went.
     xs, ys = fit(room["grid"])
     skip = {(6, 8), (7, 8), (8, 8), (6, 9), (7, 9), (8, 9)} if start else set()

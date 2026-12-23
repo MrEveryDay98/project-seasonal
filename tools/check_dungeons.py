@@ -16,7 +16,7 @@ sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__
 from playtest import COLLISION, HEALTH, ITEM_B, TEXT_ACTIVE, Game  # noqa: E402
 from seasonal.dungeons import (BLOCK_DOOR, BLOCK_STAIRS, CELLAR_ITEM_AT, DOOR_AT, GANON,  # noqa: E402
                                LADDERS, MOAT, NOTHING, SIDES, STEP, TRIFORCE, Levels, fit, person)
-from seasonal.items import ITEMS, LADDER  # noqa: E402
+from seasonal.items import BAIT, ITEMS, LADDER, MAGIC_KEY  # noqa: E402
 from seasonal.nesrom import NesRom  # noqa: E402
 from seasonal.tileset import DOORS  # noqa: E402
 from seasonal.world import World  # noqa: E402
@@ -26,6 +26,7 @@ NEAR = dict(N=(0x1C, 0x78), E=(0x58, 0xD8), S=(0x90, 0x78), W=(0x58, 0x18))
 ENEMIES = 0xCC30
 SOLID = {0xB0, 0x94, 0xB4, 0xF4}           # first tile of blocks, statues and water
 BOSSES = {*range(0x31, 0x3F), *range(0x41, 0x4A)} - {0x35, 0x36, 0x37}
+OWNED, KEYS, RUPEES, MAX_BOMBS, CANDLE_LEVEL, PIECES = 0xC692, 0xC66E, 0xC6A5, 0xC6AB, 0xC6AE, 0xC6BB
 DARKNESS = 0xC4AE                         # how far the picture is faded
 PARTS = 8                                  # processes for the rooms
 
@@ -191,7 +192,7 @@ def check_ditch(g, key, name):
     x, y, dx, dy = spans[0]
     for ladder in (False, True):
         g.enter(*key)
-        at = 0xC692 + LADDER // 8
+        at = OWNED + LADDER // 8
         m[at] = m[at] & ~(1 << LADDER % 8) | ladder << LADDER % 8
         g.clear(60)                    # and let what they shot fly by
         g.heal()
@@ -299,6 +300,88 @@ def check_rooms(args):
     for key in keys[part::PARTS]:
         g.heal()
         (check_cellar if key in levels.cellars else check_room)(g, key)
+    g.close()
+    return g.failures, g.seen
+
+
+def check_specials(args):
+    """What needs an item from elsewhere, and what only happens in one room."""
+    nes, rom = args
+    levels = Levels(World(NesRom.load(nes)))
+    g = Dungeon(rom, levels)
+    m = g.gb.memory
+    m[HEALTH + 1] = 14 * 4
+
+    def give(treasure):
+        m[OWNED + treasure // 8] |= 1 << treasure % 8
+
+    def visit(level, room):
+        g.enter(5 if level > 6 else 4, 0x80 | room)
+        g.gb.tick(90, True)
+        g.close_text()
+
+    def leaves(side):
+        before = g.state[:2]
+        g.go(side, 60)
+        g.close_text()
+        return g.state[:2] == (before[0], before[1] + STEP[side])
+
+    for key, room in levels.rooms.items():
+        if room["item"] == TRIFORCE and (level := levels.level_of[key]) < 9:
+            m[PIECES] = 0
+            g.enter(*key)
+            g.take_item(key)
+            g.gb.tick(60, True)
+            g.check(f"Level {level}: its own piece of the Triforce", m[PIECES] == 1 << level - 1)
+            g.close_text()
+            g.gb.tick(480, True)
+            g.check(f"Level {level}: the piece leads out", g.state[:2] == (4, levels.doors[level][0]))
+
+    m[KEYS] = 0
+    visit(1, 0x73)
+    g.check("no key, no way", not leaves("N"))
+    give(MAGIC_KEY)
+    visit(1, 0x73)
+    g.check("the magical key opens a lock", leaves("N"))
+    g.check("and is not used up", m[KEYS] == 0)
+
+    for number, param in ((6, 1), (7, 2)):
+        dark = next(k for k, r in levels.rooms.items() if r["dark"] and not r["monsters"].count(GANON))
+        candle = ITEMS[number]
+        give(candle.treasure)
+        m[ITEM_B], m[CANDLE_LEVEL] = candle.treasure, param
+        g.enter(*dark)
+        g.clear(60)
+        g.check(f"{candle.name}: the room is dark", m[DARKNESS])
+        g.press("b", wait=70)
+        g.check(f"{candle.name}: one flame lights it", not m[DARKNESS])
+
+    visit(7, 0x28)
+    g.check("Level 7: the hungry one stays", not leaves("N"))
+    give(BAIT)
+    visit(7, 0x28)
+    g.place(0x58, 0x78)
+    g.press("up", hold=6, wait=6)
+    g.press("a", wait=120)
+    g.close_text()
+    g.check("Level 7: he takes the food and goes", leaves("N"))
+
+    m[RUPEES], m[RUPEES + 1], bombs = 0x50, 1, m[MAX_BOMBS]
+    visit(5, 0x17)
+    g.place(0x58, 0x78)
+    g.press("up", hold=6, wait=6)
+    g.press("a", wait=100)
+    g.close_text()
+    g.gb.tick(120, True)
+    g.check("Level 5: room for four more bombs", m[MAX_BOMBS] - bombs in (4, 10))        # decimal
+    g.check("Level 5: for 100 Rupees", (m[RUPEES + 1], m[RUPEES]) == (0, 0x50))
+
+    m[PIECES] = 0x7F
+    visit(9, 0x66)
+    g.check("Level 9: closed with seven pieces", not leaves("N"))
+    m[PIECES] = 0xFF
+    visit(9, 0x66)
+    g.check("Level 9: open with eight", leaves("N"))
     g.close()
     return g.failures, g.seen
 
@@ -411,8 +494,9 @@ def main():
     nes, rom, picture = args[0], args[1], args[2] if len(args) > 2 else None
     with multiprocessing.Pool() as pool:
         run = pool.apply_async(play_level_1, ((nes, rom, picture),))
+        specials = pool.apply_async(check_specials, ((nes, rom),))
         results = pool.map(check_rooms, [(nes, rom, p, level) for p in range(PARTS)], 1)
-        results.append(run.get())
+        results += [run.get(), specials.get()]
     failures = [f for r in results for f in r[0]]
     print("\n".join("FAIL  " + f for f in failures))
     print(f"{sum(r[1] for r in results) - len(failures)} checks passed, {len(failures)} failed")

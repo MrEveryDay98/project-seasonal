@@ -265,6 +265,8 @@ def _rooms(gb, levels):
     looks = {n: gb.read(4, 0x4C84 + 8 * i, 8) for n, i in LOOKS.items()}
     cellar = gb.read(4, 0x4C84 + 8 * CELLAR_LOOKS[0], 8)
     _moats(gb, looks)
+    # One lit torch brightens a dark room; Seasons wants them all.
+    gb.write(0x10, 0x4720, b"\xBF", expect=b"\xBE\xCA\xFB\x31")
     # Link's walking test lets him step into water and lava, and drown. Now they stop
     # him; what flies, and his shots, use the old test and pass as ever.
     code, _ = assemble(WADING, WADING_AT)
@@ -376,11 +378,30 @@ def _shared_keys(gb):
     for bank, addr, old, new in (
             (2, 0x522B, index, first),                  # shown at the top of the screen
             (2, 0x6443, index, first),                  # shown on the map screen
-            (6, 0x4351, b"\xC6\x6E", b"\x3E\x6E"),      # used on a door
             (0x3F, 0x45A0, b"\x83", b"\x7B")):          # found or bought
         if gb.read(bank, addr, len(old)) != old:
             raise ValueError("the small key code is not where it was expected")
         gb.write(bank, addr, new)
+    code, _ = assemble(UNLOCK, UNLOCK_AT)               # used on a door
+    gb.write(6, UNLOCK_AT, code, expect=bytes.fromhex("3E0BCDC730C0FA55CC"))
+
+
+UNLOCK_AT = 0x433B                                    # was checkAndDecKeyCount
+UNLOCK = f"""                 ; nz if Link can open a lock
+    ld a,{items.MAGIC_KEY}
+    call $1717                  ; checkTreasureObtained
+    jr c,opened
+    ld hl,$C66E                 ; wDungeonSmallKeys
+    ld a,(hl)
+    or a
+    ret z
+    dec (hl)
+    ld hl,$CBEA                 ; wStatusBarNeedsRefresh
+    set 4,(hl)
+opened:
+    or 1
+    ret
+"""
 
 
 PLATES, PLATE_ROWS = 0x6C46, (0, 16, 32, 8, 24)      # the names on the dungeon map
@@ -546,7 +567,7 @@ def _room_objects(levels, key, keeper):
     if GANON in room["monsters"]:             # his room lights up for the fight
         out += interaction(KEEPER, LIGHT, 0, 0)
     elif room["dark"]:
-        out += bytes([0xF8, 0x08, 0, 0])
+        out += bytes([0xF8, 0x08, 0, 0]) + interaction(KEEPER, DARK, 0, 0)
     if trigger in CLEAR | {BLOCK_DOOR}:
         for n, side in enumerate(SIDES):
             if room["doors"][side] == "shutter":
@@ -618,7 +639,7 @@ class Texts:
 HINT, BOMBS, HUNGRY, GATE = range(4)
 OLD_MAN, MOBLIN = (0x99, 0), (0x96, 0)
 PERSON_AT = 0x48, 0x78
-WHEN_CLEAR, PERSON, EXIT, LIGHT = 0x40, 0x80, 0x7F, 0x7E      # subids; the rest are items
+WHEN_CLEAR, PERSON, EXIT, LIGHT, DARK = 0x40, 0x80, 0x7F, 0x7E, 0x7D      # subids; the rest are items
 BAIT = 0x47
 HUNDRED = 0x0C                                   # the game's number for 100 Rupees
 
@@ -634,6 +655,8 @@ main:                       ; d = this object
     jp z,exit
     cp ${LIGHT:x}
     jr z,light
+    cp ${DARK:x}
+    jr z,dark
 
     call $1956              ; an item: getThisRoomFlags
     and ${ITEM_FLAG:x}
@@ -680,6 +703,16 @@ make:
     ld (hl),a
 here:
     call $21FD              ; objectCopyPosition
+    jp $3AD9
+
+dark:                       ; any flame of the candle lights the room
+    ld a,({items.CANDLE_USED})
+    or a
+    ret z
+    ld a,($C4AB)
+    or a
+    ret nz
+    call $31FB
     jp $3AD9
 
 light:                      ; a dark room, but not for long

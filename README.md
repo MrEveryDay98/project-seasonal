@@ -48,6 +48,8 @@ Add `--quest 2` for the second quest.
     python tools/check_caves.py path/to/nes.nes build/seasonal.gbc doors   # or wares
     python tools/check_secrets.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc   # items, secrets, crossings
     python tools/check_foes.py path/to/nes.nes build/seasonal.gbc   # fights every dungeon monster
+    python tools/check_dungeons.py path/to/nes.nes build/seasonal.gbc   # every room of every level
+    python tools/dungeon_map.py build/seasonal.gbc 1 level1.png   # a picture of a whole level
     python tools/check_map.py build/seasonal.gbc      # the same
     python tools/check_rooms.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc
 

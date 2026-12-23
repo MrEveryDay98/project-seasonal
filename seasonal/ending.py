@@ -418,10 +418,8 @@ sc_credits:
 cr_1:
     ld l,$80
     call wipe
-    ld a,(look_setting)     ; what the fires left, if its tiles are letters now
-    or a
-    ld l,$C0
-    call nz,wipe
+    ld l,$C0                ; and what the fires left
+    call wipe
     inc h
     ld a,h
     cp $E0

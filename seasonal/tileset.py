@@ -530,14 +530,7 @@ class Tileset:
 
     def walkable(self, x, y):
         """Whether a square ends up open in the game."""
-        if self._false_wall(x, y):
-            return True
-        # An exit into something solid would trap Link. What is left of these after
-        # _square_corners: the raft docks, and the stairs out of the Lost Hills,
-        # whose screens do not loop yet.
-        return self._open(x, y) and all(
-            self.at(a, b) is None or self.room_at(a, b) == self.room_at(x, y) or self._leads(a, b)
-            for a, b in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))
+        return self._leads(x, y)
 
     def _square(self, x, y):
         """(can walk, can dig, four quarters)"""

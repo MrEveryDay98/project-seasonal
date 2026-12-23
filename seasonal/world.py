@@ -6,6 +6,8 @@ tile ids in the order top-left, bottom-left, top-right, bottom-right.
 COLS, ROWS = 16, 11
 FLOOR_COLS, FLOOR_ROWS = 12, 7
 CELLAR_IDS = (0x3E, 0x3F)
+ARMOS = 0x2A
+TUNE_STAIRS = 6, 5              # where the recorder uncovers stairs, on every screen
 
 DOORS = ["open", "wall", "false wall", "false wall 2", "bombable", "key", "key 2", "shutter"]
 
@@ -173,12 +175,21 @@ class World:
                 return " ".join(text.split())
         raise ValueError(f"no end to text {selector:02x}")
 
+    def in_this_quest(self, room):
+        """Whether the secret of an overworld screen works in this quest."""
+        return self.attrs(0, room)[5] >> 6 in (0, self.quest)
+
     def entrance(self, room):
-        """How a screen's cave or level is entered in the first quest, or None:
+        """How a screen's cave or level is entered, or None if it cannot be in this quest:
         (kind, square, square where Link comes out), on the full 16-wide screen.
         For a secret, the square is where its stairs or hole appear."""
         a, r = self.attrs(0, room), self.overworld_room(room)
-        if not r["cave"] or a[5] & 0x80:          # the top bit: second quest only
+        if not r["cave"]:
+            return None
+        tunes = self.rom.read(7, 0xEF66, 11)       # the first quest has the first, the second the rest
+        if room in (tunes[:1] if self.quest == 1 else tunes[1:]):
+            return "flute", TUNE_STAIRS, (r["exit_x"], r["exit_y"])
+        if not self.in_this_quest(room):
             return None
         out = r["exit_x"], r["exit_y"]
         dark = self._ow_square(0x0C)[1]
@@ -196,8 +207,10 @@ class World:
                 return kind, at, out
         ids, columns = self.rom.read(4, 0x8CB2, 7), self.rom.read(4, 0x8CB9, 7)
         if room in ids:
-            return "armos", (columns[ids.index(room)] >> 4, 4), out
-        return "flute", at, out
+            x = columns[ids.index(room)] >> 4
+            if r["grid"][4][x] == self._ow_square(ARMOS)[1]:
+                return "armos", (x, 4), out
+        return None
 
     def roads(self):
         """The four screens joined by the caves with three stairs, in order."""
@@ -243,6 +256,7 @@ class World:
         layout = a[3] & 0x3F
         if layout in CELLAR_IDS:
             return dict(room=room, cellar=layout - 0x3E, left=a[0], right=a[1], item=a[4] & 0x1F,
+                        out=((a[2] >> 4) - 2, (a[2] & 15) - 6),      # where Link comes up, on the floor
                         grid=self.cellar_layout(layout - 0x3E))
         return dict(room=room, layout=layout, grid=self.floor_layout(layout),
                     doors={k: DOORS[v] for k, v in self.doors(level, room).items()},
@@ -255,7 +269,7 @@ class World:
         info = self.levels[level]
         start = info[0x2F]
         cellars = [c for c in info[0x34:0x3E] if c < 0x80]
-        if level == 3:                     # missing from its list, though its stairs lead there
+        if level == 3 and self.quest == 1:                     # missing from its list, though its stairs lead there
             cellars.append(0x0F)
         step = dict(N=-16, S=16, W=-1, E=1)
         seen, todo = set(), [start]

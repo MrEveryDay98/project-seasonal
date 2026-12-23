@@ -6,7 +6,7 @@ from the side the player comes in from.
 """
 from .tileset import ARMOS, GROUNDS, ROWS, SAND, W, WATERS
 
-OBJECT_BANK, LISTS, LISTS_END = 0x11, 0x6800, 0x7000
+OBJECT_BANK, LISTS, LISTS_END = 0x11, 0x6800, 0x6B00
 POINTERS = 0x5F4B              # object list per room of group 4
 
 # NES monster number -> (id, subid) of a Seasons enemy

@@ -119,6 +119,7 @@ class Tileset:
                       and self.rooms[self.room_at(x, y)]["cave"]}
         self.secret = {(r % 16 * W + x - DROP - 1, r // 16 * ROWS + y): kind
                        for r in range(0x80) for x, y, kind in self.rooms[r]["special"]}
+        self.works = {at for at in self.secret if world.in_this_quest(self.room_at(*at))}
         self._close_sides()
         self._square_corners()
         self.regions = [self._region(r) for r in range(0x80)]
@@ -538,9 +539,9 @@ class Tileset:
         return self.walkable(x, y), dig and walk, quarters
 
     def _art(self, x, y):
-        if self.secret.get((x, y)) == "bombable wall":
+        if (x, y) in self.works and self.secret[x, y] == "bombable wall":
             return False, False, self.whole("main", 0xE2)
-        if self.secret.get((x, y)) == "burnable tree":
+        if (x, y) in self.works and self.secret[x, y] == "burnable tree":
             return False, False, [self.q("main", 0xCB, i, BROWN, light=i < 2) for i in range(4)]
         if self.map[y][x] == CACTUS:
             return False, False, self.whole("desert", 0xBC)

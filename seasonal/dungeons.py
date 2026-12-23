@@ -22,7 +22,7 @@ NOTHING, KEY, HEART, TRIFORCE = 0x03, 0x19, 0x1A, 0x1B       # NES item numbers
 LAYOUT_BANKS = {4: 0x50, 5: 0x52}
 LAYOUT_GROUPS = {4: 6, 5: 3}      # entries of the game's layout table that nothing else uses
 CODE_BANK = 0x54
-LISTS, LISTS_END = 0x7000, 0x7E00          # object lists, in bank $11
+LISTS, LISTS_END = 0x6B00, 0x7E00          # object lists, in bank $11
 OBJECT_BANK = 0x11
 
 TILESETS, CELLAR_TILESETS = 0x36, 0x55      # Level n uses entry n past these
@@ -471,7 +471,7 @@ def _compress(data):
 # --- warps ------------------------------------------------------------------------
 
 DESTS, SOURCES = 0x6D4E, 0x7457           # tables of pointers to a list per group
-WARPS_END = 0x7D00                        # the caves keep some of theirs from here on
+WARPS_END = 0x7E00
 
 
 def _warps(gb, levels):
@@ -508,8 +508,12 @@ def _warps(gb, levels):
         ends = [cellar["left"]] if cellar["cellar"] else [cellar["left"], cellar["right"]]
         for ladder, op, room in zip(LADDERS, (1, 2), ends):
             room |= 0x80
-            x, y = levels.places[group, room]["stairs"][0]
-            warp(0, group, room, side, dest(side, r, ladder, 0xF3), 2)
+            at = levels.places[group, room]
+            if at["stairs"]:
+                x, y = at["stairs"][0]
+                warp(0, group, room, side, dest(side, r, ladder, 0xF3), 2)
+            else:                             # no way back down
+                x, y = place(at["xs"], at["ys"], cellar["out"][0], max(cellar["out"][1], 0))
             warp(op, side, r, group, dest(group, room, y << 4 | x, 0x04), 3)
     # Lay the lists out again, one after another, over the originals.
     _lay_out(gb, DESTS, tables[4], SOURCES, {g: bytes(d) for g, d in dests.items()})
@@ -519,7 +523,7 @@ def _warps(gb, levels):
 def _lay_out(gb, pointers, at, end, parts):
     for group, data in parts.items():
         if at + len(data) > end:
-            raise ValueError("too many warps")
+            raise ValueError(f"too many warps: {at + len(data):04x} past {end:04x}")
         gb.write(4, at, data)
         gb.write(4, pointers + 2 * group, ptr(at))
         at += len(data)

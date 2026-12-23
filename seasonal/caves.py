@@ -155,29 +155,26 @@ def _warps(gb, caves, roads):
         inside += bytes([r, 0xFF, 0x93])                         # walk in, facing up
         outside += bytes([r, y << 4 | x, 0x01])                  # stand in the mouth
     # Each of three stairs comes out by one of the other three screens' stairs.
-    order, stairs, at = list(caves), bytearray(), 0x7D00
+    order, stairs, at = list(caves), bytearray(), 0x7ED0
     for i, r in enumerate(roads):
         leave += bytes([0x40, r]) + ptr(at + len(stairs))
         for k, (x, y) in enumerate(ROAD_STAIRS):
             to = order.index(roads[(i + k + 1) % 4])
             stairs += bytes([0x80 if k == 2 else 0, y << 4 | x, to, OVERWORLD_GROUP << 4 | 4])
     end = b"\x80\0\0\0"
-    if len(outside) > 0x117 or len(enter + end) > 0x180 or 0x7A87 + len(leave + end) > at:
+    if len(outside) > 0x117 or len(enter + end) > 0x180 or 0x7A87 + len(leave + end) > 0x7D00:
         raise ValueError("too many caves for the warp tables")
     gb.write(4, 0x7907, enter + end)
     gb.write(4, 0x7A87, leave + end)
-    gb.write(4, at, stairs)
+    gb.write_free(4, at, stairs)
     gb.write(4, 0x70DF, outside)
     gb.write(4, 0x71F6, inside)
 
 
 def _price_tags(gb, rooms):
     """Have the game load its price digits in these rooms, as in its shops."""
-    at = 0x672A                       # over the list for the original overworld
-    data = b"".join(bytes([r, 0x04]) for r in rooms) + b"\0"
-    if at + len(data) > 0x6765:
-        raise ValueError("too many rooms with prices")
-    gb.write(4, at, data, expect=b"\x98\x03")
+    at = 0x7E80
+    gb.write_free(4, at, b"".join(bytes([r, 0x04]) for r in rooms) + b"\0")
     gb.write(4, 0x671A + 2 * GROUP, ptr(at))
 
 

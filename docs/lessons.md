@@ -19,7 +19,7 @@ Project Seasonal rebuilt the first *Legend of Zelda* (NES) inside the engine of 
 
 ## What was built
 
-A Python program with no other dependencies turns two ROMs into one bootable 8 MB Game Boy Color ROM in about 10 seconds. It holds both quests from the first screen to the credits.
+A Python program with no other dependencies turns two ROMs into one bootable 4 MB Game Boy Color ROM in about 10 seconds. It holds both quests from the first screen to the credits.
 
 | Part | What it does |
 | --- | --- |
@@ -117,7 +117,7 @@ Patching the user's ROM directly, with new code in new banks, worked better than
 
 ### Two games in one ROM
 
-MBC5 cartridges have a ninth bank bit at `$3000`. *Seasons* never writes it, so a complete second image can sit in banks `$100`–`$17F`. One write when a file is loaded selects it. Bank 0, and any bank running at the moment of the switch, must be identical in both images. The build compares bank 0 and stops if the two differ.
+Both images are 2 MB, so they fit the 4 MB that the largest original games had: one in banks `$00`–`$7F`, the other in `$80`–`$FF`. *Seasons* sets a bank with the same three bytes everywhere, so the build turns each of them into a call of a short routine that adds `$80` for the second quest. Keep that routine in RAM and as short as it can be: up to a hundred bank changes happen in a frame. Bank 0, and any bank running at the moment of the switch, must be identical in both images. The build compares bank 0 and stops if the two differ. Do not use the ninth bank bit at `$3000` for this, tempting as it is: it needs no such routine, but it failed on a real flash cartridge.
 
 ### Assembly traps
 
@@ -182,10 +182,11 @@ Scripts that press buttons in an emulator did nearly all the testing. The full s
 
 ## Bugs worth remembering
 
-The first two were in ROMs already given to the user, after every check had passed. The user found the third and fourth by playing.
+The first three were in ROMs already given to the user, after every check had passed. The user found the first, fourth and fifth by playing.
 
 | Symptom | Cause | Lesson |
 | --- | --- | --- |
+| On a real console, a saved game came up in the wrong quest's rooms, with Link stuck in a wall | The second quest lay in banks above `$FF`. That takes the ninth bit of the bank number, which hardly any game ever set, and the flash cartridge seems to get it wrong: forcing that bit in an emulator gave exactly what the user saw | Stay within what the original games used: 4 MB, banks `$00-$FF`. Emulators do not show what a flash cartridge does with the rest |
 | Now and then a boss could not be beaten | A head's setup code called other routines, then used `b` and `h` as if they still held their old values. Rarely, the head came loose before the fight | List what each call changes. Search all similar code for the same pattern |
 | Opened chests stood in rooms after an item was taken (20 rooms in the first quest) | The engine's own chest list still applied to our room numbers | Go back into rooms after changing them, and compare again |
 | Blows and rupees were now and then silent | Sounds share channels, and the engine drops one that ranks below what is playing. The sword's beam held the channel for a second | Every sound had been tested alone. Test them on top of each other |
@@ -223,7 +224,7 @@ The user knew both games well, and their memory was often better evidence than a
 
 ## Not tested yet
 
-- [ ] A real Game Boy Color with a flash cartridge that supports 8 MB
+- [ ] A real Game Boy Color with a flash cartridge (a first try found the ninth-bit bug above; the fix is not confirmed there yet)
 - [ ] A person playing either quest from start to finish (the script removes ordinary monsters and heals Link, so it says nothing about difficulty)
 - [ ] Music and sounds judged by ear
 - [ ] Save files made with older builds

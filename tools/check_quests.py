@@ -1,8 +1,10 @@
 """Both quests in one cartridge: python tools/check_quests.py ROM [shots.png]
 
 Types names with the buttons, and goes from one file to another with and without turning
-the console off. That the first quest ends in the second is in play_through.py.
+the console off. A real console starts with junk in its memory, so it also loads files after
+that. That the first quest ends in the second is in play_through.py.
 """
+import random
 import sys
 
 import check_saves
@@ -46,12 +48,33 @@ class Two(Console):
         self.heal()
         return 2 if fairy else 1
 
+    def junk(self, seed):
+        """Turn it on with junk in all its memory, as it is without an emulator's help."""
+        self.off_and_on()
+        m, rnd = self.gb.memory, random.Random(seed)
+
+        def fill(_):
+            for a in range(0xC000, 0xD000):
+                m[a] = rnd.randrange(256) if seed else 0xFF
+            for bank in range(1, 8):
+                for a in range(0xD000, 0xE000):
+                    m[bank, a] = rnd.randrange(256) if seed else 0xFF
+            for a in range(0xFF80, 0xFFFE):
+                m[a] = rnd.randrange(256) if seed else 0xFF
+        self.gb.hook_register(0, 0x100, fill, None)
+
     def is_in(self, what, quest):
         there, says = self.quest(), self.gb.memory[quests.IN_SECOND] + 1
         check(f"{what}: quest {quest} (the world of {there}, the file says {says})", there == says == quest)
 
 
 def main():
+    with open(sys.argv[1], "rb") as f:
+        rom = f.read()
+    # A flash cartridge showed the wrong quest when this took the ninth bit of a bank's number
+    check(f"the ROM is of a usual size: {len(rom) >> 20} MB, the header says {32 << rom[0x148] >> 10}",
+          len(rom) == 32768 << rom[0x148] == quests.SIZE <= 0x400000)
+    check("every change of bank asks for the quest", quests.SET_BANK not in rom)
     g = Two(sys.argv[1])
     names = "Zelda", "ZELD", "LINK"
     for slot, name in enumerate(names):
@@ -70,6 +93,14 @@ def main():
         check("with what was in it", g.gb.memory[RUPEES] == 0x11 * (slot + 1))
         g.save(stop=True)
         g.gb.tick(200, True)
+
+    for seed, slot in enumerate((0, 1, 2, 0)):
+        g.junk(seed)
+        g.files()
+        g.start(slot)
+        g.is_in(f"file {slot + 1} after junk in memory", 2 if slot == 0 else 1)
+    g.save(stop=True)
+    g.gb.tick(200, True)
 
     m = g.gb.memory
     g.files()

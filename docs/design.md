@@ -175,12 +175,16 @@ with the real weapons and checks what is left.
 ## The second quest (`seasonal/quests.py`, `seasonal/second.py`)
 
 - **Two games in one.** `build_quest` makes each quest as a ROM of its own, and
-  `quests.join` puts the second into banks `$100-$17F`. The game only sets the low eight bits
-  of a bank; the ninth has an address of its own (`$3000`) and is set when a file is loaded,
-  from `wFileIsHeroGame`. Bank 0 is always in sight and must be the same in both (`join`
+  `quests.join` puts the second into banks `$80-$FF`. The game only knows the numbers of the
+  first. It sets a bank with `ld ($2222),a` everywhere, 325 times, and `one_way` turns each into
+  a call of a routine at `$C090`, in RAM, which adds `$80` in the second quest. Loading a file
+  puts the right routine there, from `wFileIsHeroGame`; turning the console on puts the first
+  one there before anything else. So write `ld ($2222),a` as ever, but no other way. Bank 0 is always in sight and must be the same in both (`join`
   makes sure); so must bank 7, which is running at that moment. Everything else may differ, so
-  code that only the second quest needs is only in its half. The ROM is 8 MB, the smallest
-  size that has these banks; most of it is empty.
+  code that only the second quest needs is only in its half. The ROM is 4 MB.
+- **Not the ninth bit.** At first the second quest was in `$100-$17F`, which needs the ninth
+  bit of the bank (`$3000`) and 8 MB. In emulators that worked; on an EZ-Flash Junior a file of
+  the first quest was shown the rooms of the second.
 - **Numbering.** Some levels are kept in swapped slots: slots 1 to 9 are Levels 1, 3, 2, 5, 4,
   6, 8, 7 and 9. Tables, caves, rooms and parts of the Triforce go by slot; `level_number` is
   for display.
@@ -280,7 +284,11 @@ hand out the same things. Better kinds are never replaced by worse ones.
 
 - Link has the small one from the start and it takes no slot. It is up unless he swims, rides,
   carries something or is using an item. An older file loses the shield from its bag.
-- What each shield stops is Seasons' own table. Seasons only asks whether a shot touches the
+- It stops shots and nothing else, as on the NES. In Seasons a monster that walks into it bumps
+  off, and so does the sword a Darknut or Moblin holds; here both hurt. The hook at 07:42B4
+  answers "no shield" for every monster's body, and the sword (part $1D) has lost its shield bits.
+- Which shots each shield stops is Seasons' own table, except that the magical one also stops a
+  Lynel's beam (part $1B, mode $66), as on the NES. Seasons only asks whether a shot touches the
   shield's box, so some from the side were stopped too. A hook at 07:42B4 also asks
   whether the shot flies towards the side he faces.
 - While he uses his sword nothing is stopped, as on the NES. In Seasons the blade knocks rocks,
@@ -291,7 +299,8 @@ hand out the same things. Better kinds are never replaced by worse ones.
   eating if he presses buttons 19 times within its 90 frames, which is Seasons' rule. Shops sell the magical
   one to anybody who does not have it, by level and not by treasure.
 - `tools/check_shield.py` shoots at him from four sides while he faces four ways,
-  and into his face in the middle of a swing and of a thrust. It also leads a Like Like to him
+  and into his face in the middle of a swing and of a thrust. It holds every kind of monster, and a
+  Darknut's sword, against the side he faces. It also leads a Like Like to him
   from each side.
 
 ## Saved games

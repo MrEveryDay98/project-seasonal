@@ -82,6 +82,7 @@ def build_quest(world, seasons_path, boss_art, settings, tell):
     nessprites.install(gb, world, dungeons.monsters(world))
     _new_game(gb)
     quests.install(gb)
+    quests.one_way(gb)
     return gb, ts
 
 

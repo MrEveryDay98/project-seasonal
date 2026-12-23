@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 from playtest import QUEST, TEXT_ACTIVE, Game  # noqa: E402
 
 W, H, VIEW_W, VIEW_H, HUD = 240, 176, 160, 128, 16
-HALF = 0x100 * (QUEST - 1)                              # first bank of the quest
+HALF = 0x80 * (QUEST - 1)                              # first bank of the quest
 SLOTS = {1: (1, 2, 3, 4, 5, 6, 7, 8, 9), 2: (1, 3, 2, 5, 4, 6, 8, 7, 9)}[QUEST]     # in order of number
 PLANS, PROPERTIES = 0x4F41, {4: 0x4D41, 5: 0x4E41}      # in bank 1
 CAMERA_Y, CAMERA_X, DISABLED, VISIBLE = 0xFFA8, 0xFFAA, 0xCCA4, 0xD01A

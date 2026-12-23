@@ -10,7 +10,7 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
-from check_caves import INVINCIBLE, Caves  # noqa: E402
+from check_caves import INVINCIBLE, SMALL_KEYS, TREASURES, Caves  # noqa: E402
 from playtest import COLLISION, HEALTH, ITEM_B, LAYOUT  # noqa: E402
 from seasonal import caves, items, secrets  # noqa: E402
 from seasonal.enemies import STATUE  # noqa: E402
@@ -20,8 +20,7 @@ from seasonal.nesrom import NesRom  # noqa: E402
 from seasonal.tileset import DROP, FIRST_CAVE, WATER_IDS, Tileset  # noqa: E402
 from seasonal.world import World  # noqa: E402
 
-TREASURES, FLAGS, REFRESH, BOMB_COUNT = 0xC692, 0xC900, 0xCBEA, 0xC6AA
-SMALL_KEYS = 0xC66E
+FLAGS, REFRESH, BOMB_COUNT = 0xC900, 0xCBEA, 0xC6AA
 CANDLE_LEVEL, SWORD_LEVEL, ESSENCES, HURT, KNOCKED = 0xC6AE, 0xC6AC, 0xC6BB, 0xD025, 0xD02D
 STEPS = {"up": (16, 0), "down": (-16, 0), "left": (0, 16), "right": (0, -16)}   # where from
 STATUES = (0x1C, 0x34, 0x3D, 0x4E, 0x24)
@@ -310,9 +309,8 @@ def wind(roms):
     return g
 
 
-def bag(roms):
+def fill(g):
     """Pick up every item as a treasure on the ground."""
-    g = Player(roms)
     m = g.gb.memory
     for n, i in ITEMS.items():
         g.go(FIELD, 0x68, 0x78)
@@ -325,15 +323,6 @@ def bag(roms):
         said = g.read()
         g.gb.tick(30, True)
         g.check(f"picking up item {n:02x}, {i.name}", said and g.has(i.treasure))
-    g.check("the best sword, candle, shield and boomerang are kept",
-            [m[a] for a in (SWORD_LEVEL, CANDLE_LEVEL, 0xC6A9, 0xC6B1)] == [3, 2, 2, 2])
-    g.press("start", wait=90)
-    g.shot()
-    g.press("select", wait=60)
-    g.shot()
-    g.press("select", wait=60)
-    g.shot()
-    return g
 
 
 def using(roms):
@@ -436,32 +425,139 @@ def using(roms):
     return g
 
 
+def bait(roms):
+    """Who comes for it, and for how long it lies there."""
+    g = Player(roms)
+    m = g.gb.memory
+    g.give(0x04)
+    lying = lambda: g.items_flying(items.BAIT_OBJECT)
+    comes = {"Octorok": (0x09, 0), "blue Octorok": (0x09, 2), "Moblin": (0x0C, 0),
+             "Goriya": (0x0A, 0), "Vire": (0x75, 0), "Keese": (0x32, 0)}
+    stays = {"Lynel": (0x0D, 0), "Rope": (0x10, 0), "Darknut": (0x48, 0), "Tektite": (0x30, 0)}
+    for name, (kind, sub) in (comes | stays).items():
+        g.go(FIELD, 0x68, 0x78)
+        g.press("up", hold=2, wait=4)
+        start = g.gb.frame_count
+        g.use(0x04)
+        g.place(0x48, 0x18)                     # Link steps aside; only the bait is there
+        if not lying():
+            g.check("the bait lies there", False)
+            continue
+        by, bx = m[lying()[0] + 0x0B], m[lying()[0] + 0x0D]
+        them = [a for a in range(0xD080, 0xE080, 0x100) if not m[a]][:3]
+        for a, (y, x) in zip(them, ((0x88, 0x30), (0x28, 0x38), (0x78, 0xB8))):
+            for at, v in (0, 1), (1, kind), (2, sub), (0x0B, y), (0x0D, x):
+                m[a + at] = v
+        near = seen = follows = 0
+        while lying() and (frames := g.gb.frame_count - start) < 1000:
+            m[INVINCIBLE] = 100
+            g.gb.tick(1, True)
+            if frames == 300 and name == "Moblin":
+                g.shot()
+            if frames > 250 and frames % 8 == 0:
+                for a in them:
+                    if m[a] and m[a + 1] == kind:
+                        seen += 1
+                        near += abs(m[a + 0x0B] - by) + abs(m[a + 0x0D] - bx) < 48
+                        follows += m[a + 4] == 4
+        if name == "Octorok":
+            g.check(f"it lies there as long as on the NES ({frames} frames)", 760 < frames < 785)
+        share = near / max(seen, 1)
+        if name in comes:
+            g.check(f"{name} comes: {share:.0%} of the time close by", share > 0.35)
+        else:
+            g.check(f"{name} does not follow it ({share:.0%} close by)", seen and not follows
+                    and share < 0.35)
+    g.go(FIELD, 0x68, 0x78)
+    g.use(0x04)
+    g.run(40)
+    first = lying()
+    g.use(0x04)
+    g.run(40)
+    g.check("one at a time, and it is not used up", len(first) == 1 and lying() == first
+            and g.has(items.BAIT))
+    g.go(FIELD, 0x68, 0x78)
+    g.check("it stays behind when Link leaves", not lying())
+    return g
+
+
+def saving(roms):
+    """What a saved game keeps."""
+    g = Player(roms)
+    places = {"what Link owns": (TREASURES, 0x10), "buttons and bag": (ITEM_B, 0x12),
+              "rupees, hearts, bombs and levels of things": (0xC6A2, 0x20),
+              "keys": (SMALL_KEYS, 1), "the Triforce": (ESSENCES, 1),
+              "the overworld's secrets": (FLAGS, 0x80), "the caves": (0xCA00, 0x80)}
+    secret = {r: (k, s) for r, k, s, *_ in secrets.secrets(g.world, g.ts)
+              if k in (secrets.BOMB, secrets.FIRE)}
+    chosen = [next((r, *v) for r, v in secret.items() if v[0] == k)
+              for k in (secrets.BOMB, secrets.FIRE)]
+
+    def kept(what):
+        m = g.gb.memory
+        before = {n: bytes(m[a:a + size]) for n, (a, size) in places.items()}
+        g.save_and_reload()
+        m = g.gb.memory
+        for n, (a, size) in places.items():
+            now = bytes(m[a:a + size])
+            wrong = [f"{a + i:04x}: {x:02x} {y:02x}"
+                     for i, (x, y) in enumerate(zip(before[n], now)) if x != y]
+            g.check(f"{what}, saved: {n} {wrong or ''}", not wrong)
+
+    kept("a new game")
+    fill(g)
+    g.check("the best sword, candle, shield and boomerang are kept",
+            [g.gb.memory[a] for a in (SWORD_LEVEL, CANDLE_LEVEL, 0xC6A9, 0xC6B1)] == [3, 2, 2, 2])
+    opened = {}
+    g.gb.memory[ESSENCES] = 0b10100101
+    for room, kind, square in chosen:
+        g.go(room)
+        act(g, kind, square)
+        g.check(f"secret {room:02x} opens", g.gb.memory[FLAGS + room] & 0x40)
+        opened[room] = g.tile(square)
+    g.go(FIELD)
+    kept("everything")
+    g.press("start", wait=90)
+    for _ in range(3):
+        g.shot()
+        g.press("select", wait=60)
+    g.press("start", wait=90)
+    for room, kind, square in chosen:
+        g.go(room)
+        g.check(f"secret {room:02x} is still open", g.tile(square) == opened[room])
+
+    def struck():
+        m = g.gb.memory
+        g.go(FIELD)
+        g.gb.tick(80, True)
+        m[HEALTH] = 1
+        m[INVINCIBLE], m[HURT] = 0, 0xE0
+        g.gb.tick(320, True)
+        return g.has(items.POTION), g.has(items.SECOND_DOSE)
+    g.check("the red potion's first dose", struck() == (True, False))
+    kept("one dose")
+    g.check("the second, after another start", struck() == (False, False))
+    return g
+
+
 def locks(roms):
     """The magical key, at the first door of Level 1."""
     g = Player(roms)
     m = g.gb.memory
 
-    def push():
-        g.peace()
-        g.place(0x18, 0x78)
-        g.press("up", hold=80, wait=80)
-        g.read()
-        return g.state[1]
-    for i, v in enumerate((0x84, 0xF3, 0, 0x57, 3)):
-        m[0xCC63 + i] = v
-    g.gb.tick(150, True)
-    g.read()
-    g.check("without a key the door stays shut", push() == 0xF3)
+    g.first_door()
+    g.check("without a key the door stays shut", not g.push_door())
     m[SMALL_KEYS] = 1
     g.give(0x0B)
-    g.check("the magical key opens it", push() == 0xE3)
+    g.check("the magical key opens it", g.push_door())
     g.check("and uses up no small key", m[SMALL_KEYS] == 1)
     return g
 
 
 PARTS = 8
 JOBS = [(opening, i, PARTS) for i in range(PARTS)] + [
-    (idle,), (lying,), (sailing,), (mazes,), (wind,), (bag,), (using,), (locks,)]
+    (idle,), (lying,), (sailing,), (mazes,), (wind,), (using,), (locks,), (bait,),
+    (saving,)]
 
 
 def work(job):

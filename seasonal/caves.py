@@ -449,8 +449,7 @@ OUTCOMES = (10, 0), (40, 0), (10, 0), (10, 0), (20, 1), (50, 1)
 
 OK_NO = b"\x01\x02\x00"           # "OK / No thanks", from the game's dictionary
 
-# NES item ids with rules of their own. Keys are left out of the shops: a key belongs
-# to one level in this engine, so one bought outside has nowhere to go.
+# NES item ids with rules of their own.
 BOMBS, LETTER_ITEM = 0x00, 0x15
 KEY, HEART_CONTAINER, RED_POTION, HEART = 0x19, 0x1A, 0x20, 0x22
 SWORD_ITEM, RUPEES, ONE_HEART = 0x05, 0x28, 0x6E  # treasures, and an unused picture
@@ -497,8 +496,6 @@ class Cast:
         gb.write(0x3F, 0x66DC + 3 * ONE_HEART, b"\x5C\x02\x50", expect=b"\0\0\0")
         for subid in GIFTS_OF.values():
             gb.write(0x15, self.treasure_at(RUPEES, subid), b"\x0A")
-        if not hasattr(items, "install"):
-            self._stand_ins()
 
     # -- building blocks
     def _code(self):
@@ -534,6 +531,7 @@ class Cast:
     def line(self, text):
         """The index of a line of speech, stored once."""
         # $0C $22: box at the bottom of the screen, so it does not cover anyone.
+        items.fitted(text.decode("latin-1").removesuffix(OK_NO.decode("latin-1")))
         data = b"\x0C\x22" + text + b"\0"
         if data not in self.lines:
             if self.text_at + len(data) > self.LINES[1]:
@@ -563,25 +561,6 @@ class Cast:
         at = 0x5129 + 4 * treasure
         entry = self.gb.read(0x15, at, 4)
         return int.from_bytes(entry[1:3], "little") + 4 * subid if entry[0] & 0x80 else at
-
-    def _stand_ins(self):
-        """Objects for the items the caves use, until items.py installs its own."""
-        used = [i for i in ITEMS.values() if i in map(ITEMS.get, (
-            0x00, 0x04, 0x06, 0x08, 0x12, 0x15, 0x1A, 0x1C, 0x1F, 0x02))]
-        for n, item in enumerate(used):
-            base = 0x7930 + 12 * n
-            for i in ITEMS.values():
-                if i.treasure == item.treasure:
-                    text = 0x5A + n
-                    self._point(0x724C8 + 2 * text, b"You got the\x01\x09\x01%s\x09\0!\0"
-                                % item.name.encode())
-                    self.gb.write_free(0x15, base + 4 * i.subid, bytes(
-                        [i.grab | 8, i.param, text, i.picture]))
-            if item.treasure == SWORD_ITEM:
-                self.gb.write_free(0x15, base, b"\x09\x01\x1C\x10")
-            self.gb.write(0x15, 0x5129 + 4 * item.treasure, b"\x80" + ptr(base) + b"\0")
-        for n, look in (0x6C, b"\x5D\0\x23"), (0x6D, b"\x5D\0\x13"):
-            self.gb.write(0x3F, 0x66DC + 3 * n, look)
 
     # -- scripts
     def person(self, cave, line, sword=False, once=False, then=()):
@@ -678,7 +657,7 @@ class Cast:
         if n == GAME:
             return self.person(n, line), *(self._game(slot, price) for slot, _, price in wares)
         if n in SHOPS:
-            return self.person(n, line), *(self._shop(*w) for w in wares if w[1] != KEY)
+            return self.person(n, line), *(self._shop(*w) for w in wares)
         raise ValueError(f"cave {n:02x} has not been built")
 
     def _shop(self, slot, item, price, before=()):
@@ -688,7 +667,7 @@ class Cast:
                 0x98, self.line(b"One heart is\x01full again!"), 0xF0, "goto done"], before)
         i = ITEMS[item]
         sell = [*self.pay(price), 0xDE, i.treasure, i.subid, 0xF6, "goto done"]
-        if item != BOMBS:
+        if item not in (BOMBS, KEY):
             # A red potion is two doses, so only the second one fills Link's bag.
             has = items.SECOND_DOSE if item == RED_POTION else i.treasure
             sell = [0xDF, has, "owned", *sell,

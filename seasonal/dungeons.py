@@ -9,7 +9,7 @@ the middle.
 from . import foes, items
 from .asm import assemble
 from .caves import entrances, game_text, write_layouts
-from .items import ITEMS
+from .items import BAIT, ITEMS
 from .tileset import compress_layouts
 
 W, ROWS = 15, 11
@@ -480,7 +480,6 @@ HINT, BOMBS, HUNGRY, GATE = range(4)
 OLD_MAN, MOBLIN = (0x99, 0), (0x96, 0)
 PERSON_AT = 0x48, 0x78
 WHEN_CLEAR, PERSON, EXIT = 0x40, 0x80, 0x7F      # subids; the rest are items
-BAIT = 0x47
 HUNDRED = 0x0C                                   # the game's number for 100 Rupees
 
 CODE = f"""

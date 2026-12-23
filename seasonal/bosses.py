@@ -256,6 +256,20 @@ vi_run: call animate
         ld (hl),$fe              ; hop again
         dec l
         ld (hl),$80
+        ld a,($ccf0)             ; is there bait?
+        or a
+        jr z,vi_free
+        ldh a,($b0)
+        ld b,a
+        ldh a,($b1)
+        ld c,a
+        call aim_at
+        add 4
+        and $18
+        ld e,$89
+        ld (de),a
+        jr vi_air
+vi_free:
         call random
         and 3
         jr z,vi_turn

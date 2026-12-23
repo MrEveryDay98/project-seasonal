@@ -1425,6 +1425,8 @@ gl_head:
         ld e,$86
         ld (de),a
         call show1
+        call gl_owner            ; h and b have been used for other things since
+        ld b,0
 gl_alive:
         ld a,b
         cp 3

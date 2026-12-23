@@ -3,10 +3,10 @@
 Rebuilds the original NES adventure inside the *Oracle of Seasons* engine, as a
 Game Boy Color ROM you build yourself from two ROMs you legally own.
 
-**Status:** the ROM builds, boots, and lets you walk the whole first-quest
-overworld, fight its monsters and visit its caves: shops, gifts, hints and the money
-game. There are no dungeons yet, many items do nothing yet, and caves behind secrets stay
-shut. The title screen and intro are still Seasons'.
+**Status:** the ROM builds, boots, and lets you walk the whole first-quest overworld
+and its nine levels, fight the monsters, find and use the items, open the secrets and
+visit the caves: shops, gifts, hints and the money game. It has not been played through
+from start to end yet. The title screen and intro are still Seasons'.
 
 No game assets live in this repository. ROMs and everything extracted from them
 are ignored by git; keep it that way.
@@ -46,13 +46,13 @@ Add `--quest 2` for the second quest.
     python tools/crosscheck_6502.py path/to/nes.nes   # needs py65
     python tools/playtest.py build/seasonal.gbc       # needs pyboy, pillow
     python tools/check_caves.py path/to/nes.nes build/seasonal.gbc doors   # or wares
+    python tools/check_secrets.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc   # items, secrets, crossings
     python tools/check_foes.py path/to/nes.nes build/seasonal.gbc   # fights every dungeon monster
     python tools/check_map.py build/seasonal.gbc      # the same
     python tools/check_rooms.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc
 
-The last two run the built ROM in an emulator: one starts a new game, gets the
-sword and walks between rooms, the other loads all 128 rooms and compares layout and collision
-with the NES map.
+`playtest.py` starts a new game, gets the sword and walks between rooms; `check_rooms.py`
+loads all 128 rooms and compares layout and collision with the NES map.
 
 The cross-check runs the game's own layout routines in a 6502 emulator and
 compares every tile with the extractor.

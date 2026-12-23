@@ -14,7 +14,7 @@ import textwrap
 from . import items
 from .asm import assemble
 from .items import ITEMS
-from .tileset import DROP, FIRST_CAVE, ROWS, compress_layouts
+from .tileset import DOORS, DROP, FIRST_CAVE, ROWS, compress_layouts
 
 GROUP, OVERWORLD_GROUP = 5, 4
 LAYOUT_BANK = 0x43
@@ -508,9 +508,13 @@ class Cast:
         for bank, addr in STUB_ROOM.values():
             self.gb.write(bank, addr, assemble(STUB, addr)[0])
         ways = "".join(f"{n}:\n ld hl,{labels[n]}\n jr go\n" for n in CALLS)
-        ways += f"go:\n ld c,a\n ld e,${CODE_BANK:x}\n jp $008A"
+        ways += f"go:\n ld c,a\n ld e,${CODE_BANK:x}\n jp $008A\n"
+        # Link often comes out right beside a door. The game would take the two squares
+        # for one wide door, and not let him in again until he had walked away.
+        ways += f"single:\n cp ${DOORS[0]:x}\n ret z\n jp $60E2"      # checkTileIsWarpTile
         code, self.calls = assemble(ways, TRAMPOLINE)
         self.gb.write_free(0, TRAMPOLINE, code)
+        self.gb.write(1, 0x60C3, b"\xCD" + ptr(self.calls["single"]), expect=b"\xCD\xE2\x60")
 
     def value(self, rupees):
         """The game's code for an amount of money; amounts it lacks replace others."""

@@ -105,13 +105,26 @@ so on). Cave indexes refer to slots; use `level_number` for display.
   own "item taken" flag, saved with the file. Dungeons can use the upper halves of
   groups 4 and 5.
 - `caves.py` has one shared cave room, laid out from the tileset of Seasons' fairy
-  cave. Layouts are in bank $43.
-- A cave mouth is open when its NES cave number is in `OPEN_CAVES`. It uses metatile
-  $E8, which the engine treats as a door. The rest are solid lookalikes.
-- The person is Seasons' old man with a script of our own. As on the NES he speaks
-  when Link comes in, and once the item is taken neither of them is there again.
-- What he says is read from the NES ROM at build time and written over the text the
-  old men had in Seasons. More caves will need more room for text.
+  cave, and a second with three stairs for the caves that lead to one another.
+- `entrances(world)` gives each screen's cave, what hides it, the square of its mouth
+  and where Link comes out. The warps of every first-quest cave exist from the start,
+  so opening a secret only takes a door square ($E8) on the map. Nothing does that
+  yet: only the mouths in plain view (metatiles in `DOORS`) are open.
+- People and wares are the ids of Seasons characters who live in rooms this game cannot
+  reach. Their code jumps to ours in bank $48, which looks up a script and a picture
+  by subid. The scripts are built in `Cast`, in the game's own script language.
+- Lines, wares and prices are read from the NES ROM. The items themselves come from
+  `items.py`; until it has an `install`, `Cast._stand_ins` makes plain treasure
+  objects, some with pictures that do not fit.
+- Shops work like Seasons': look at a ware and press A. Prices are the game's own shop
+  digits, drawn above the ware. Amounts the game has no code for replace unused ones.
+- Taken gifts are remembered by the room flag; the door repair charge is too. The
+  money game and the advice allow one pick a visit (bit 6 of `wInShop`).
+- Differences from the NES: keys are not sold, because a key belongs to one level in
+  this engine. The money game does not turn over the other two rupees.
+- The engine takes two doors side by side for one wide door. Link often comes out just
+  right of a secret, so metatile $E8 is left out of that rule.
+- `tools/check_caves.py` walks through every cave and tries one of each kind.
 
 ## Map screen
 
@@ -128,7 +141,7 @@ so on). Cave indexes refer to slots; use `level_number` for display.
 
 ## Next
 
-1. The other caves: shops, gifts, secrets, warps.
+1. Items, and opening the secrets that hide caves.
 2. Level 1 through Aquamentus.
 
 ## Sources

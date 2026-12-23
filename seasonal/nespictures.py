@@ -17,6 +17,9 @@ UP, RIGHT, DOWN, LEFT = range(4)
 # Tiles that are not in the NES's sprite table, by their slot: the small heart, which the NES
 # takes from the background's, and a sword and a rod at a slant for the middle of a swing
 HEART, SLANTED_SWORD, SLANTED_ROD = 0x00, 0x02, 0x06
+# and what can be pushed, also from the background's tiles: a rock, a gravestone, a block
+ROCK, GRAVESTONE, BLOCK = 0x0A, 0x0E, 0x12
+PUSHED = 0xC8, 0xBC, 0xB0       # their first tiles there
 
 
 class Sprite(NamedTuple):
@@ -47,7 +50,6 @@ class If(NamedTuple):
 
 
 KEEP = "keep"                   # leave the picture that is there
-ORIGINAL = "original"           # Seasons' own
 NOTHING = Picture(())
 
 
@@ -176,6 +178,7 @@ def link():
 # -- Link's things -------------------------------------------------------------
 
 SWORD_LEVEL, BOOMERANG_LEVEL = 0xC6AC, 0xC6B1
+DUNGEON, ROOM_NUMBER = 0xCC55, 0xCC4C
 
 
 def by_level(where, make, rows):
@@ -307,6 +310,10 @@ def manhandla():
     return Subids({**{sub: [h] * 24 for sub, h in heads.items()}, None: [core] * 24})
 
 
+def moblin(look):
+    return turning(steps(0xFC, look), [pair(0xF0, look), pair(0xF4, look)], steps(0xF8, look))
+
+
 ZOL = [both(0xA8, LEVEL), both(0xAA, LEVEL)]
 GEL = Timed(2, one(0x94, LEVEL), one(0x92, LEVEL))
 
@@ -332,7 +339,7 @@ ENEMIES = {
                   [both(0xB0, OWN), both(0xB2, OWN)]),
     0x0A: turning(steps(0xB4), [pair(0xB8, OWN), pair(0xBC, OWN)], steps(0xB0)),
     0x0B: [Timed(8, both(0xBE, RED), both(0xBC, RED)), both(0xC0, OWN), both(0xC2, OWN), both(0xC4, OWN)],
-    0x0C: turning(steps(0xFC), [pair(0xF0, OWN), pair(0xF4, OWN)], steps(0xF8)),
+    0x0C: Subids({1: moblin(LEVEL), None: moblin(RED)}),        # the other one is nearly black
     0x0D: turning(steps(0xDA), [pair(0xCE, OWN), pair(0xD2, OWN)], steps(0xD6))
           + [pair(0xCE, OWN), pair(0xCE, OWN | X)],
     0x0E: [both(0x96, BLUE)] * 2,
@@ -395,6 +402,7 @@ PARTS = {
 
 OLD_MAN, OLD_WOMAN, MERCHANT, MOBLIN = both(0x98, RED), both(0x9A, RED), both(0x9C, LINK), pair(0xF8, RED)
 
+STONE = pair(GRAVESTONE, LEVEL | EXTRA)     # the game's two graveyards that have a loose one
 INTERACTIONS = {
     0x03: [cloud(WISPS)] * 3,
     0x04: [cloud(THIN)] * 5 + [cloud(WISPS)] * 5,
@@ -402,7 +410,8 @@ INTERACTIONS = {
     0x06: [cloud(THIN), cloud(WISPS), cloud(WISPS), cloud(WISPS)],
     0x07: [spray(3), spray(8)],
     0x0F: [NOTHING] * 3,        # something falling down a hole, which the NES does not have
-    0x14: ORIGINAL,             # a pushed block or stone is a piece of the room
+    0x14: [If(DUNGEON, 0xFF, If(ROOM_NUMBER, 0x20, STONE, If(ROOM_NUMBER, 0x21, STONE, pair(ROCK, LEVEL | EXTRA))),
+              pair(BLOCK, LEVEL | EXTRA))] * 2,
     0x15: Subids({0: [both(0x6C, LINK)], 1: [both(0x76, LINK)],
                   None: [pair(0x94, mode=CYCLE), pair(0x94, X, mode=CYCLE)]}),
     0x17: [KEY],

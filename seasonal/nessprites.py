@@ -14,7 +14,7 @@ game does with a picture of no sprites is changed: there we look up what it stan
 
 No memory is used but what the engine has for the same purpose anyway.
 """
-from . import nescolors, nespictures as pictures, options
+from . import nescolors, nespictures as pictures, nestiles, options
 from .asm import assemble
 from .sprites import from_nes
 
@@ -105,7 +105,10 @@ def slanted(tile):
 def extras(rom):
     common = from_nes(rom.read(2, rom.word(2, 0x8000), 0x700))
     heart = from_nes(rom.read(2, rom.word(2, 0x8004), 0x20))
-    return heart + slanted(common[16 * 0x20:16 * 0x22]) + slanted(common[16 * 0x4A:16 * 0x4C])
+    ground = nestiles.patterns(rom, True), nestiles.patterns(rom, False)
+    pushed = [ground[first == 0xB0][first:first + 4] for first in pictures.PUSHED]
+    return (heart + slanted(common[16 * 0x20:16 * 0x22]) + slanted(common[16 * 0x4A:16 * 0x4C])
+            + b"".join(t for tiles in pushed for t in tiles))
 
 
 def palettes(rom, level, last=None):
@@ -567,16 +570,14 @@ colourset:                  ; hl = the colours for this room
     add hl,de
     pop de
     ret
-row:                        ; the row that goes with the room
+palette:                     ; now that the room is known: on a warp it was not, above
     call colourset
-    ld de,24
-    add hl,de
     ldh a,($70)
     push af
     ld a,2
     ldh ($70),a
-    ld de,$DED8
-    ld b,8
+    ld de,$DEC0
+    ld b,48
 copy:
     ld a,(hl+)
     ld (de),a
@@ -584,7 +585,7 @@ copy:
     dec b
     jr nz,copy
     ldh a,($A5)
-    or 8
+    or $3F
     ldh ($A5),a
     pop af
     ldh ($70),a
@@ -598,7 +599,7 @@ level:
 
 ; ---- tiles: all of the level's. With the screen on that takes some frames.
 load:
-    call row
+    call palette
     call level
     add a,a
     ld hl,sets
@@ -677,15 +678,11 @@ def _classes(gb, data):
     known = {"interactions": pictures.INTERACTIONS, "enemies": pictures.ENEMIES, "parts": pictures.PARTS,
              "items": pictures.ITEMS}
     nothing = data.frames([pictures.NOTHING])
-    for name, (_, _, table, bank) in LOOKUPS.items():
+    for name in LOOKUPS:
         out = b""
         for i in range(256 if name == "interactions" else 128):
             what = known[name].get(i)
-            if what == pictures.ORIGINAL:
-                own = int.from_bytes(gb.read(bank, table + 2 * i, 2), "little")
-                out += word(data.add(b"\x01" + gb.read(bank, own, 2)))
-            else:
-                out += word(nothing if what is None else data.frames(what))
+            out += word(nothing if what is None else data.frames(what))
         gb.write(BANK, PAGES[name] << 8, out)
 
 
@@ -860,7 +857,7 @@ def _hooks(gb, labels):
         push bc
         push de
         push hl
-        ld hl,row
+        ld hl,palette
         ld e,ourbank
         call $008A
         pop hl

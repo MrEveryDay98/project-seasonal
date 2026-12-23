@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Compares the colours of every sprite with the NES game itself, room by room.
+"""Compares the colours of the monsters with those in the NES game itself.
 
-    python3 tools/check_colours.py record NES OUT.json      (needs `cynes`, an NES emulator)
-    python3 tools/check_colours.py NES ROM OUT.json [LEVEL:ROOM ...]
+    python3 tools/check_colours.py record NES OUT.json [PART/PARTS]    (needs `cynes`)
+    python3 tools/check_colours.py compare NES ROM OUT.json ...
 
-The first runs the NES game, enters every room and notes from the picture which colours each
-sprite tile has there. The second goes to the same rooms in our ROM with look=nes and does the
-same. The tiles have the same numbers in both, so the notes can be laid side by side. What a
-tile is coloured with depends on the moment for all that flashes, so for each tile the sets of
-all colours seen are compared. It fails if ours has a set that the NES has not. OUT.json holds
-numbers of tiles and colours, no pictures; it is made from the user's ROM, so keep it out of
-the repository.
+The first runs the NES game in an emulator, enters rooms and notes from the picture which
+colours each sprite tile has there. The second goes to the same rooms in our ROM with look=nes.
+The tiles have the same numbers in both, so the notes can be laid side by side. Not every room
+is entered: one for each kind of monster in each level, and outdoors for each kind with each
+fourth palette, and all that have a boss. Where something flashes a tile has several sets of
+colours; it fails if ours has a set that the NES has not. A few looks do not catch everything:
+what one tile of a monster has the others may have, and what has three sets goes through all
+four palettes. OUT.json holds numbers of tiles and
+colours, no pictures; it is made from the user's ROM, so keep it out of the repository.
 """
 import collections
 import json
@@ -19,7 +21,8 @@ import sys
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)),
                 os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
-from seasonal import nescolors                                  # noqa: E402
+from playtest import Game                                       # noqa: E402
+from seasonal import dungeons, nescolors, nespictures, nessprites, options   # noqa: E402
 from seasonal.nesrom import NesRom                              # noqa: E402
 from seasonal.world import World                                # noqa: E402
 
@@ -27,15 +30,23 @@ LEVEL, MODE, SUBMODE, UPDATING, ROOM = 0x10, 0x12, 0x13, 0x11, 0xEB
 INFO, START_ROOM, CAME_FROM = 0x6B7E, 0x2F, 0x527
 LINK_FLASHES, HEARTS, OBJECTS = 0x4F0, 0x66F, 0x34F
 PLAYING, LOADING = 5, 2
-LINK_TILES = {*range(0x00, 0x1C), 0x54, 0x56, 0x58, 0x5A, 0x60, 0x78, 0x80}
-WINDOWS = 14                    # looks at each room
-CORNER = 0x08                   # the item boxes and what else is in the head of the screen
+LOOKS = 48                      # at each room, five frames apart
 
 
 def rooms(world):
-    return [(0, r) for r in range(0x80)] + [
-        (level, r) for level in range(1, 10) for r in world.dungeon_rooms(level)
-        if not world.is_cellar(level, r)]
+    """(level, room) of enough rooms to see every kind of monster with every fourth palette."""
+    out, seen = [], set()
+    outdoors = [(0, r, world.overworld_room(r)) for r in range(0x80)]
+    inside = [(level, r, world.dungeon_room(level, r)) for level in range(1, 10)
+              for r in world.dungeon_rooms(level) if not world.is_cellar(level, r)]
+    for level, room, what in outdoors + inside:
+        row = nessprites.row_of_room(world.rom, level, what["monsters"]) if level \
+            else nessprites.row_outdoors(world.rom, what)
+        new = {(level, row, kind) for kind in what["monsters"]} - seen
+        if new:
+            out.append((level, room))
+            seen |= new
+    return out
 
 
 def colours(shape, look, left, top, picture, width, height, across, down):
@@ -59,7 +70,6 @@ def colours(shape, look, left, top, picture, width, height, across, down):
 
 
 def shapes(nes):
-    from seasonal import nessprites
     return [[nessprites.dots(t[16 * i:16 * i + 32]) for i in range(0, 256, 2)]
             for t in (nessprites.table(nes, level) for level in range(10))]
 
@@ -89,7 +99,7 @@ class Nes:
                 self.n[0x302 + at] = v
             self.n[0x14] = 0
             f = self.step(3)
-            out.setdefault(tuple(int(v) for v in f[236, 4]), i)
+            out.setdefault(tuple(int(v) for v in f[4, 4]), i)
         return out
 
     def enter(self, level, room):
@@ -120,28 +130,132 @@ class Nes:
         return out
 
 
-def record(path, out):
+def record(path, out, part="1/1"):
     rom = NesRom.load(path)
     world, shape, nes = World(rom), shapes(rom), Nes(path)
+    first, parts = map(int, part.split("/"))
     notes = {}
-    for level, room in rooms(world):
+    for level, room in rooms(world)[first - 1::parts]:
         if not nes.enter(level, room):
             print(f"level {level}, room {room:02x}: could not get in")
             continue
         found = collections.defaultdict(set)
-        kinds = [nes.n[OBJECTS + i] for i in range(1, 11)]
         nes.step(20)
-        for _ in range(WINDOWS * 4):
+        for _ in range(LOOKS):
             for tile, c in nes.look(shape[level]):
-                found[tile].add(c)
+                found[tile].add(tuple(-1 if i is None else i for i in c))
             nes.step(4)
-        notes[f"{level}:{room:02x}"] = {"kinds": kinds,
-                                         "tiles": {t: sorted(c, key=str) for t, c in sorted(found.items())}}
+        notes[f"{level}:{room:02x}"] = {t: sorted(c) for t, c in sorted(found.items())}
     with open(out, "w") as f:
         json.dump(notes, f)
     print(f"{len(notes)} rooms noted")
 
 
+# -- ours ----------------------------------------------------------------------
+
+def hardware(m):
+    """The palettes of the sprites as the console has them. In a dark room the game's own copy
+    is dimmed, but the sprites are not."""
+    at, out = m[0xFF6A], []
+    for i in range(64):
+        m[0xFF6A] = i
+        out.append(m[0xFF6B])
+    m[0xFF6A] = at
+    return bytes(out)
+
+
+def families():
+    """{tile: all tiles that some monster, or what it throws, has besides it}"""
+    out = collections.defaultdict(set)
+    for what in [*nespictures.ENEMIES.values(), *nespictures.PARTS.values()]:
+        tiles = {s.tile & 0xFE for p in plain(what) for s in p.sprites}
+        for t in tiles:
+            out[t] |= tiles
+    return out
+
+
+def plain(what):
+    """The pictures in what nespictures.py has for something."""
+    if isinstance(what, nespictures.Picture):
+        return [what]
+    if isinstance(what, nespictures.Timed):
+        return plain(what.first) + plain(what.later)
+    if isinstance(what, nespictures.If):
+        return plain(what.then) + plain(what.other)
+    return [p for w in (what.values() if isinstance(what, dict) else what) for p in plain(w)]
+
+
+def ours(g, shape):
+    """The same as Nes.look, but from the sprites' own data."""
+    m = g.gb.memory
+    palette = hardware(m)
+    out = set()
+    for i in range(0xFE00, 0xFEA0, 4):
+        y, x, tile, look = m[i:i + 4]
+        if 16 < y < 160 and 0 < x < 168 and not look & 8:
+            used = {c for line in shape[tile >> 1] for c in line}
+            at = 8 * (look & 7)
+            out.add((tile & 0xFE, tuple(palette[at + 2 * c:at + 2 * c + 2] if c in used else b"" for c in (1, 2, 3))))
+    return out
+
+
+def enter(g, key):
+    for i, v in enumerate((0x80 | key[0], key[1], 0, 0xA7 if key[0] == 5 or key[1] > 0x7F else 0x75, 3)):
+        g.gb.memory[0xCC63 + i] = v
+    g.gb.tick(120, True)         # until it is light
+
+
+def show(sets):
+    return " / ".join(sorted("-".join(c[::-1].hex() or "...." for c in s) for s in sets))
+
+
+def compare(path, rom, *files):
+    nes = NesRom.load(path)
+    world, shape = World(nes), shapes(nes)
+    levels, notes = dungeons.Levels(world), {}
+    for file in files:
+        with open(file) as f:
+            notes.update(json.load(f))
+    ids = {(level, levels.rooms[key]["room"]): key for key, level in levels.level_of.items() if key in levels.rooms}
+    known, compared = {}, set()
+    for name, tiles in notes.items():
+        for tile, sets in tiles.items():
+            known[name, int(tile)] = {tuple(b"" if i < 0 else nescolors.words([i]) for i in c) for c in sets}
+    g, family, bad, good = Game(rom), families(), 0, 0
+    g.new_game()
+    g.gb.memory[options.LOOK] = 1
+    for name in notes:
+        level, room = int(name[0]), int(name[2:], 16)
+        key = ids[level, room] if level else (4, room)
+        enter(g, key)
+        found = set()
+        for _ in range(60):
+            g.gb.tick(4, True)
+            g.heal()
+            found |= ours(g, shape[level])
+        rows = hardware(g.gb.memory)[:32]
+        rows = {tuple(rows[i + 2 * c:i + 2 * c + 2] for c in (1, 2, 3)) for i in range(0, 32, 8)}
+        for tile in sorted({t for t, _ in found}):
+            have, want = {c for t, c in found if t == tile}, known.get((name, tile))
+            if want is None:                    # the NES did not show it here
+                continue
+            allowed = set().union(*(known.get((name, t), ()) for t in {tile} | family[tile]))
+            if len(allowed) > 2:
+                allowed |= rows
+            other = {h for h in have if not any(all(not x or not y or x == y for x, y in zip(h, a)) for a in allowed)}
+            compared.add(tile)
+            good, bad = good + (not other), bad + bool(other)
+            if other:
+                print(f"level {level}, room {room:02x} (ours {key[0]}:{key[1]:02x}), tile {tile:02x}: "
+                      f"{show(other)}, the NES has {show(want)}")
+    g.close()
+    print(f"{len(notes)} rooms, {good} tiles have the NES's colours, {bad} have not")
+    left = [f"{i:02x}" for i, what in nespictures.ENEMIES.items()
+            if (tiles := {s.tile & 0xFE for p in plain(what) for s in p.sprites}) and not tiles & compared]
+    print("our monsters (Seasons' numbers) never seen in both:", " ".join(left) or "none")
+    return bool(bad)
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "record":
-        record(*sys.argv[2:4])
+    what = {"record": record, "compare": compare}[sys.argv[1]]
+    sys.exit(what(*sys.argv[2:]))

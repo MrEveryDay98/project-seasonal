@@ -3,7 +3,9 @@
     python3 tools/check_sprites.py NES ROM [overworld|levels|items]
 
 It visits every room of the overworld and of the levels, uses every item, and compares each
-sprite the screen shows with the NES's own table as it is in the user's ROM. It also lists
+sprite the screen shows with the NES's own table as it is in the user's ROM. It compares the
+palettes with those the room has on the NES, and the one each sprite uses with those its tile
+may have. That those are the NES's own is for check_colours.py to say. It also lists
 what asked for a picture that nespictures.py does not know, which is then left out.
 """
 import argparse
@@ -13,6 +15,7 @@ import sys
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)),
                 os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
+from check_colours import hardware, plain                       # noqa: E402
 from playtest import Game                                       # noqa: E402
 from seasonal import dungeons, nespictures as pictures, nessprites, options  # noqa: E402
 from seasonal.items import BOMBS, BOOMERANG, ITEMS, OURS, ROD, SWORD, BOW, CANDLE, FLUTE, BAIT  # noqa: E402
@@ -23,6 +26,7 @@ HUD_TILES = range(0x78, 0x80)             # in the second bank: what the buttons
 CLASSES = {0xF5: ("interaction", pictures.INTERACTIONS), 0xF7: ("enemy", pictures.ENEMIES),
            0x37: ("part", pictures.PARTS), 0x61: ("item", pictures.ITEMS)}
 USED, FIELD = {BOMBS, BOOMERANG, ROD, SWORD, BOW, CANDLE, FLUTE, BAIT}, 0x77
+FADING = 0xC4AB                          # wPaletteThread_mode
 FIRST_SLOTS = 0xC680                      # the two buttons, then the bag
 
 
@@ -32,7 +36,8 @@ class Watch:
         self.m = self.g.gb.memory
         self.tables = [nessprites.table(nes, level) for level in range(10)]
         self.extras = nessprites.extras(nes)
-        self.wrong, self.unknown = {}, {}      # what: [times, the first place]
+        self.palettes, self.rows = palettes(World(nes)), rows()
+        self.wrong, self.miscoloured, self.unknown = {}, {}, {}    # what: [times, the first place]
         self.seen, self.crowded, self.where = 0, 0, ""
         self.g.new_game()
         self.m[options.LOOK] = 1
@@ -53,6 +58,13 @@ class Watch:
         for _ in range(0, frames, step):
             self.g.gb.tick(step, True)
             self.look()
+        if self.m[FADING]:
+            return
+        have, want = hardware(self.m)[:32], self.palettes.get((self.m[0xCC49], self.m[0xCC4C]))
+        for i in range(4):
+            if want and have[8 * i + 2:8 * i + 8] != want[8 * i + 2:8 * i + 8]:
+                self._note(self.miscoloured, f"palette {i} is {have[8 * i + 2:8 * i + 8].hex()}, "
+                                             f"not {want[8 * i + 2:8 * i + 8].hex()}")
 
     def look(self):
         m = self.m
@@ -76,6 +88,8 @@ class Watch:
             self.seen += 1
             if bytes(m[bank, at:at + 32]) != good[16 * tile:16 * tile + 32]:
                 self._note(self.wrong, f"tile {bank}:{tile:02x} palette {look & 7}")
+            elif look & 7 not in self.rows[bank, tile]:
+                self._note(self.miscoloured, f"tile {bank}:{tile:02x} with palette {look & 7}")
         if lines and max(lines.values()) > 10:
             self.crowded += 1
 
@@ -86,6 +100,32 @@ class Watch:
         self.g.gb.tick(60, True)
         self.tick(100, 3)
         self.g.heal()
+
+
+def palettes(world):
+    """{(group, room): what the four rows are there on the NES}"""
+    rom = world.rom
+    out = {(4, r): nessprites.palettes(rom, 0, nessprites.row_outdoors(rom, world.overworld_room(r)))
+           for r in range(0x80)}
+    for group, room, level, monsters in dungeons.monsters(world):
+        out[group, room] = nessprites.palettes(rom, level, nessprites.row_of_room(rom, level, monsters))
+    return out
+
+
+def rows():
+    """{(video bank, tile): the palettes it may have}. Link goes through all when he is hurt."""
+    out = collections.defaultdict(set)
+    frames, small, magic = pictures.link()
+    for p in plain([small, magic]):
+        for s in p.sprites:
+            out[bool(s.look & pictures.EXTRA), s.tile & 0xFE] = set(range(6))
+    known = [*(what for _, table in CLASSES.values() for what in table.values() if what != pictures.KEEP)]
+    for p in plain(known):
+        for s in p.sprites:
+            row = {pictures.BLUE, pictures.RED} if s.look & pictures.OWN else {s.look & 7}
+            row = {pictures.BLUE, pictures.RED} if p.mode == pictures.BLINK else set(range(4)) if p.mode else row
+            out[bool(s.look & pictures.EXTRA), s.tile & 0xFE] |= row | ({4, 5} if 0 in row else set())
+    return out
 
 
 def overworld(w):
@@ -158,11 +198,12 @@ def main():
     if a.what in (None, "items"):
         items(w)
     print(f"{w.seen} sprites seen; {w.crowded} frames with more than ten in a line")
-    for name, found in ("not from the NES", w.wrong), ("without a picture", w.unknown):
+    for name, found in ("not from the NES", w.wrong), ("in wrong colours", w.miscoloured), \
+            ("without a picture", w.unknown):
         print(f"{len(found)} {name}")
         for text, (n, where) in sorted(found.items()):
             print(f"  {n:5} times {text}, first in {where}")
-    return bool(w.wrong)
+    return bool(w.wrong or w.miscoloured)
 
 
 if __name__ == "__main__":

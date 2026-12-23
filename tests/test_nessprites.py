@@ -28,7 +28,7 @@ def test_pictures_fit_their_data():
         for s in p.sprites:
             assert 0 <= s.tile <= 0xFE and s.tile % 2 == 0
             assert -128 <= s.x + 8 < 128 and -128 <= s.y + 16 < 128
-            assert not s.look & pictures.EXTRA or s.tile < 0x0A
+            assert not s.look & pictures.EXTRA or s.tile < 0x16
 
 
 def test_no_picture_is_wider_than_a_line_of_sprites_allows():

@@ -14,6 +14,8 @@ SPECIAL_SQUARES = {
     0xE5: "push rock", 0xE6: "bombable wall", 0xE7: "burnable tree",
     0xE8: "push gravestone", 0xE9: "armos", 0xEA: "armos with stairs",
 }
+# Letters by tile number. $24 is a space and $25 one that takes no time to draw.
+TEXT_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ    ,!'&.\"?-".ljust(64)
 _TILE_OBJECT_PRIMARY = dict(zip(range(0xE5, 0xEB), (0xC8, 0xD8, 0xC4, 0xBC, 0xC0, 0xC0)))
 
 
@@ -139,6 +141,16 @@ class World:
                     repeats += 1
             cols.append(col)
         return [[c[y] for c in cols] for y in range(FLOOR_ROWS)]
+
+    def cave_text(self, cave):
+        """What the person in a cave says, as one line in capitals."""
+        selector = self.rom.read(1, 0x85A2 + cave - 0x10, 1)[0] & 0x3F
+        at, text = self.rom.word(1, 0x8000 + selector), ""
+        for c in self.rom.read(1, at, 200):
+            text += TEXT_CHARS[c & 0x3F] + (" " if c & 0xC0 else "")
+            if c & 0xC0 == 0xC0:           # the top bits mark the end of a line
+                return " ".join(text.split())
+        raise ValueError(f"no end to the text of cave {cave:02x}")
 
     # -- interpretation ----------------------------------------------------
     def tile_walkable_ow(self, tile):

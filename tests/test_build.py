@@ -3,6 +3,7 @@ import random
 
 import pytest
 
+from seasonal import caves  # noqa: E402
 from seasonal.art import decompress
 from seasonal.gbrom import GbRom
 from seasonal.tileset import compress_layouts, decompress_layout
@@ -49,6 +50,17 @@ def test_layout_compression_round_trip():
     dictionary, streams = compress_layouts(layouts)
     assert len(dictionary) == 0x1000
     assert [decompress_layout(dictionary, s) for s in streams] == layouts
+
+
+def test_cave_room():
+    room = caves.layout()
+    assert len(room) == 11 * 16 and set(room[15::16]) == {0}
+    assert room[10 * 16 + 7] == 0xE6                  # the way out, below the item
+
+
+def test_cave_text():
+    assert caves.game_text("ONE TWO! THREE FOUR FIVE.") == b"One two! Three\x01four five.\0"
+    assert caves.game_text("PAY AND I'LL GO.") == b"Pay and I'll go.\0"
 
 
 def test_graphics_decompression():

@@ -70,6 +70,12 @@ FALSE_WALL = {(0x1F, 7, 0), (0x1F, 7, 1)}
 
 FACE_ROWS = 1                  # how tall every cliff face is, in squares
 
+# The engine's id for a cave mouth: walking up into it triggers a warp. Its upper
+# half is solid.
+DOOR, DOOR_COLLISION = 0xE8, 0x0C
+
+OPEN_CAVES = {0x10}            # NES cave numbers that can be entered: the sword cave
+
 # Metatile ids by behaviour. INERT ids do nothing special in the engine, so they
 # suit anything that is only solid or only open.
 DIGGABLE = [0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
@@ -102,6 +108,9 @@ class Tileset:
         self.map = [[self.grid[y // ROWS * 16 + x // W][y % ROWS][x % W]
                      for x in range(16 * W)] for y in range(8 * ROWS)]
         self.nes = [list(row) for row in self.map]
+        self.doors = {(x, y) for y in range(8 * ROWS) for x in range(16 * W)
+                      if self.map[y][x] == CAVE
+                      and self.rooms[self.room_at(x, y)]["cave"] in OPEN_CAVES}
         self.secret = {(r % 16 * W + x - DROP - 1, r // 16 * ROWS + y): kind
                        for r in range(0x80) for x, y, kind in self.rooms[r]["special"]}
         self._close_sides()
@@ -120,7 +129,7 @@ class Tileset:
     # --- reading the NES map -------------------------------------------------
 
     def _open(self, x, y):
-        return self.at(x, y) in WALKABLE
+        return (x, y) in self.doors or self.at(x, y) in WALKABLE
 
     def _close_sides(self):
         """Put back side walls that were lost with the dropped column.
@@ -509,8 +518,8 @@ class Tileset:
             return False, False, self.whole("desert", 0xB0)
         s, at = self.map[y][x], (x, y)
         if s in ROCK or s == CAVE and at in self.rock:
-            if s == CAVE:          # closed until there are caves to enter
-                return False, False, self.whole("main", 0xE8)
+            if s == CAVE:          # solid until there is a cave behind it
+                return at in self.doors, False, self.whole("main", DOOR)
             if at in self.big:
                 return False, False, self._big_tree(at)
             if at in self.bushes:
@@ -562,11 +571,12 @@ class Tileset:
                 walk, dig, quads = self._square(room % 16 * W + x, room // 16 * ROWS + y)
                 key = walk, dig, tuple(quads)
                 if key not in table:
-                    pool = digs if dig and digs else inert
+                    door = (room % 16 * W + x, room // 16 * ROWS + y) in self.doors
+                    pool = [DOOR] if door else digs if dig and digs else inert
                     if not pool:
                         raise ValueError("out of metatile ids")
                     table[key] = pool.pop(0)
-                    collision[table[key]] = 0 if walk else 0x0F
+                    collision[table[key]] = DOOR_COLLISION if door else 0 if walk else 0x0F
                 row[x] = table[key]
             rows.append(bytes(row))
         return b"".join(rows)

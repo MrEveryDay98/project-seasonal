@@ -12,7 +12,7 @@ sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__
 from playtest import GROUP, Game  # noqa: E402
 from seasonal.gbrom import GbRom  # noqa: E402
 from seasonal.nesrom import NesRom  # noqa: E402
-from seasonal.tileset import Tileset  # noqa: E402
+from seasonal.tileset import DOOR, Tileset  # noqa: E402
 from seasonal.world import World  # noqa: E402
 
 WARP = 0xCC63   # wWarpDestGroup, room, transition, position, transition2
@@ -88,7 +88,10 @@ def main():
                 moved += square != ts.nes[y0 + y][x0 + x]
                 if not g.solid(y * 16, x * 16):
                     open_squares.add((x0 + x, y0 + y))
-                if g.solid(y * 16, x * 16) != (not ts.walkable(x0 + x, y0 + y)):
+                if (x0 + x, y0 + y) in ts.doors:      # half solid, and leads inside
+                    if g.layout()[y * 16 + x] != DOOR:
+                        problems.append(f"no door at {x},{y}")
+                elif g.solid(y * 16, x * 16) != (not ts.walkable(x0 + x, y0 + y)):
                     problems.append(f"collision at {x},{y}")
         if problems:
             bad += 1

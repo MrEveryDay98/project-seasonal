@@ -4,8 +4,8 @@ Rebuilds the original NES adventure inside the *Oracle of Seasons* engine, as a
 Game Boy Color ROM you build yourself from two ROMs you legally own.
 
 **Status:** the ROM builds, boots, and lets you walk the whole first-quest
-overworld. There are no enemies, items, caves or dungeons yet; cave mouths are
-drawn but closed. The title screen and intro are still Seasons'.
+overworld and take the sword from the cave on the first screen. There are no
+enemies, dungeons or other items yet, and the other cave mouths are closed. The title screen and intro are still Seasons'.
 
 No game assets live in this repository. ROMs and everything extracted from them
 are ignored by git; keep it that way.
@@ -35,8 +35,8 @@ Add `--quest 2` for the second quest.
     python tools/playtest.py build/seasonal.gbc       # needs pyboy, pillow
     python tools/check_rooms.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc
 
-The last two run the built ROM in an emulator: one starts a new game and walks
-between rooms, the other loads all 128 rooms and compares layout and collision
+The last two run the built ROM in an emulator: one starts a new game, gets the
+sword and walks between rooms, the other loads all 128 rooms and compares layout and collision
 with the NES map.
 
 The cross-check runs the game's own layout routines in a 6502 emulator and

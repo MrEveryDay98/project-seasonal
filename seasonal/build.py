@@ -4,7 +4,9 @@ The NES overworld takes over Seasons' room group 4 (rooms $00-$7F). It has large
 rooms, and every per-room table is indexed by group, so the original contents of
 those rooms can be blanked in place. New data goes into banks $40 and up.
 """
-from .gbrom import BANK, GbRom
+from . import caves
+from .caves import write_layouts
+from .gbrom import GbRom
 from .tileset import BASE_GFX, REGION_PALETTES, Tileset, compress_layouts
 
 GROUP = 4
@@ -28,28 +30,12 @@ def build(world, seasons_path):
     gb = GbRom.load(seasons_path)
     ts = Tileset(world, gb)       # reads art, so before anything is patched
     gb.expand()
-    _layouts(gb, ts.layouts)
+    write_layouts(gb, GROUP, LAYOUT_BANK, *compress_layouts(ts.layouts))
     _tileset(gb, ts)
     _blank_group(gb, ts.regions)
+    caves.install(gb, world, ts)
     _new_game(gb)
     return gb.finish("SEASONAL"), ts
-
-
-def _layouts(gb, layouts):
-    dictionary, streams = compress_layouts(layouts)
-    base = 0x4000 + 0x1000 + 0x200
-    table, data = bytearray(0x200), bytearray()
-    for r, s in enumerate(streams):
-        table[r * 2:r * 2 + 2] = ptr(0x200 + len(data))
-        data += s
-    blob = dictionary + table + data
-    if len(blob) > 2 * BANK:
-        raise ValueError("room layouts need more than two banks")
-    gb.write(LAYOUT_BANK, 0x4000, blob[:BANK])
-    gb.write(LAYOUT_BANK + 1, 0x4000, blob[BANK:])
-    # roomLayoutGroupTable entry 4: large-room format, table and data pointers.
-    gb.write(4, 0x4C4C + 8 * GROUP,
-             bytes([0, LAYOUT_BANK]) + ptr(0x4000) + bytes([LAYOUT_BANK]) + ptr(base) + b"\0")
 
 
 def _tileset(gb, ts):
@@ -118,6 +104,7 @@ def _tileset(gb, ts):
 
 
 def _blank_group(gb, regions):
+    # Warps and object lists are written by caves.py.
     gb.write(4, 0x554C, bytes(TILESET_INDEX + r for r in regions))   # tileset per room
     gb.write(4, 0x4A4C, bytes([MUS_OVERWORLD]) * 0x80)         # music per room
     gb.write(1, 0x4D41, bytes(0x80))                           # dungeon properties
@@ -125,10 +112,6 @@ def _blank_group(gb, regions):
     gb.write(4, 0x6161, b"\0")                                 # room tile changers
     gb.write(4, 0x6770, b"\0")                                 # graphics changers
     gb.write(6, 0x75B8, b"\0")                                 # signs
-    gb.write(4, 0x7907, bytes([0x80, 0, 0, 0]))                # warps: empty list
-    # Object lists: point every room at a lone end marker.
-    end = gb.read(0x11, 0x5F4B + 0x200, 0x2000 - 0x200).index(0xFF) + 0x5F4B + 0x200
-    gb.write(0x11, 0x5F4B, ptr(end) * 0x80)
 
 
 def _new_game(gb):

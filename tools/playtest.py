@@ -13,6 +13,7 @@ from PIL import Image
 from pyboy import PyBoy
 
 GROUP, ROOM, LINK_Y, LINK_X = 0xCC49, 0xCC4C, 0xD00B, 0xD00D
+TEXT_ACTIVE, SWORD_LEVEL, ITEM_B = 0xCBA0, 0xC6AC, 0xC680
 LAYOUT, COLLISION, HEALTH = 0xCF00, 0xCE00, 0xC6A2
 
 
@@ -77,6 +78,36 @@ class Game:
         im.resize((im.width * scale, im.height * scale), 0).save(path)
 
 
+def play_cave(g, check):
+    """Take the sword from the cave on the starting screen."""
+    m = g.gb.memory
+
+    def close_text():
+        for _ in range(15):
+            if not m[TEXT_ACTIVE]:
+                return True
+            g.gb.tick(60, True)
+            g.press("a", wait=20)
+        return False
+
+    def go_in():
+        g.place(0x2C, 0x38)
+        g.press("up", hold=30, wait=200)
+        g.shot()
+
+    go_in()
+    check("the cave mouth leads inside", g.state[:2] == (5, 0x77))
+    check("the old man speaks", m[TEXT_ACTIVE] and close_text())
+    g.press("up", hold=50, wait=30)
+    g.shot()
+    check("Link picks up the sword", m[SWORD_LEVEL] == 1 and m[ITEM_B] == 5 and close_text())
+    g.press("down", hold=80, wait=200)
+    check("the way out leads back to the mouth", g.state == (4, 0x77, 0x18, 0x38))
+    go_in()
+    check("the old man is gone afterwards", g.state[:2] == (5, 0x77) and not m[TEXT_ACTIVE])
+    g.press("down", hold=80, wait=200)
+
+
 def main():
     g = Game(sys.argv[1])
     failures = 0
@@ -91,6 +122,8 @@ def main():
     group, room, y, x = g.state
     check(f"new game starts in room 77 (got {group}:{room:02x} at {y:02x},{x:02x})",
           (group, room) == (4, 0x77))
+    play_cave(g, check)
+    g.place(0x58, 0x68)
     # Leave each way along an open row or column, then come back.
     back = dict(up="down", down="up", left="right", right="left")
     step = dict(up=-16, down=16, left=-1, right=1)

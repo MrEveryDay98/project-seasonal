@@ -85,10 +85,24 @@ so on). Cave indexes refer to slots; use `level_number` for display.
   need them changed.
 - The map screen is blank: it still expects Seasons' maps.
 
+## Caves
+
+- The cave of overworld room R is room R of group 5, so each screen's cave has its
+  own "item taken" flag, saved with the file. Dungeons can use the upper halves of
+  groups 4 and 5.
+- `caves.py` has one shared cave room, laid out from the tileset of Seasons' fairy
+  cave. Layouts are in bank $43.
+- A cave mouth is open when its NES cave number is in `OPEN_CAVES`. It uses metatile
+  $E8, which the engine treats as a door. The rest are solid lookalikes.
+- The person is Seasons' old man with a script of our own. As on the NES he speaks
+  when Link comes in, and once the item is taken neither of them is there again.
+- What he says is read from the NES ROM at build time and written over the text the
+  old men had in Seasons. More caves will need more room for text.
+
 ## Next
 
-1. Sword cave: open the cave mouth, the cave room, the old man, the sword.
-2. Overworld enemies on the route to Level 1.
+1. Overworld enemies on the route to Level 1.
+2. The other caves: shops, gifts, secrets, warps.
 3. Level 1 through Aquamentus.
 
 ## Sources

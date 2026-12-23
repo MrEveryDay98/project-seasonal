@@ -55,7 +55,12 @@ code. Only the tables at the top of the file know about particular levels.
 - **The keeper** (interaction `$20`, code in bank `$54`) is one object for whatever the
   engine has no part for: items on the floor or after a fight, old men and their hints,
   bomb upgrades, the hungry Goriya, the gate of Level 9, the way out with a piece of
-  the Triforce, and light in dark rooms.
+  the Triforce, and light in dark rooms. Its numbers from `$78` on are the scenes of
+  `seasonal/ending.py`, in bank `$55`.
+- **Carried items.** As in the NES code, an item goes where the first monster of its room
+  goes if that is a Stalfos, a Gibdo or a Like-Like. Link can take it from the monster;
+  otherwise it stays where the monster falls. If the monster is already gone when Link
+  comes back, the item lies in its usual place.
 - **Dark rooms** have Seasons' unlit torches in the corners. As on the NES, one flame of
   the candle lights the room, wherever it burns. Ganon's room lights up by itself.
 - **Keys** are one shared count, `wDungeonSmallKeys[0]`, as on the NES.
@@ -73,7 +78,24 @@ groups `$02` and `$3A`, name plates `28:5646-628F`. Small patches: `1:5DBF`, `2:
 
 `tools/check_dungeons.py` enters every room, compares it with the NES, uses every door,
 item, block, staircase and ditch, and plays Level 1 from start to end.
+`tools/play_through.py` plays the whole game, the ending included, one part per level and
+all parts at once. A part starts with what the parts before it must end with. It also
+lists the ways to run out of keys and the rooms with no way back.
 `tools/dungeon_map.py` draws a whole level from the running game.
+
+### The ending (`seasonal/ending.py`)
+
+- Link holds up the Triforce when he comes to Ganon. Ganon leaves ashes with the Triforce
+  of Power on them; taking it opens the shutter to Zelda.
+- Beside Zelda the closing words are said and both hold up a Triforce. Then the file is
+  saved as finished, with full hearts, and goes on at the first screen of the game.
+- The credits are the engine's own: its scenery, timing and music, with the names and the
+  closing words read from the NES ROM. A line of the screen holds ten sprites and the
+  screen forty, so `_timing` spaces the pages.
+- Lines of the NES ending that promise another quest are left out, since there is no
+  second quest to go to yet; so is the player's name and count of deaths.
+- Space: bank `$55`, `$19:7800-79DF` (letters), `$1A:7C00-7DFF` (sprites), `$14:4000-459C`
+  (the credits' own lists), `0A:6DD2` (their timing), and patches at `3:5E8A` and `3:62BD`.
 
 ## Enemies
 
@@ -290,8 +312,9 @@ hand out the same things. Better kinds are never replaced by worse ones.
 
 ## Next
 
-1. The ending: Level 9 has Ganon and Zelda, but nothing happens after
-   them. Then playing the whole game through from the start.
+1. The second quest: its levels are read (`--quest 2`) but not built, and a finished file
+   starts the first one again.
+2. The title screen is still that of Seasons.
 
 ### Later, once the whole game works
 

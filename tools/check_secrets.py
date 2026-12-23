@@ -527,7 +527,7 @@ def saving(roms):
             blank.append(t)
     m[ITEM_B], m[REFRESH] = before, 0xFF
     g.check(f"each of the {len(bag)} things for a button shows in the status bar {blank or ''}",
-            len(bag) == 10 and not blank)
+            len(bag) == 9 and 1 not in bag and not blank)     # the shield is never one
     m[ESSENCES] = 0b10100101
     for room, kind, square in chosen:
         g.go(room)

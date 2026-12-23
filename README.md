@@ -3,6 +3,10 @@
 Rebuilds the original NES adventure inside the *Oracle of Seasons* engine, as a
 Game Boy Color ROM you build yourself from two ROMs you legally own.
 
+**[Build it in your browser](https://mreveryday98.github.io/project-seasonal-builder/)**:
+drop your ROMs on the page, choose the options and save the ROM. Nothing to install, and your
+ROMs never leave your computer.
+
 **Status:** the ROM builds, boots, and holds both quests from start to finish: the overworld
 and its nine levels, the monsters, items, secrets and caves, and Zelda to save. A script plays
 each quest from the sword to the credits; no person has done so yet.
@@ -23,9 +27,12 @@ are ignored by git; keep it that way.
 
 ### In a browser
 
+The [builder page](https://mreveryday98.github.io/project-seasonal-builder/) is ready to use.
+To make your own copy of it, which also works offline:
+
     python tools/make_page.py                     # build/project-seasonal.html
 
-makes one file that holds the whole builder. Open it (a double click will do), drop the
+This makes one file that holds the whole builder. Open it (a double click will do), drop the
 ROMs or zips on it, choose the options and save the ROM. It needs neither Python nor the
 internet, and the ROMs stay on the computer. The first run gets Pyodide from npm. The page
 itself is in `page/`.

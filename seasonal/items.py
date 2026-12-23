@@ -15,7 +15,9 @@ secrets.py.
 from typing import NamedTuple
 
 from . import bosses
+from .art import decompress
 from .asm import assemble
+from .sprites import from_nes
 
 
 class Item(NamedTuple):
@@ -83,170 +85,81 @@ ITEMS = _items()
 
 # --- pictures -----------------------------------------------------------------
 
-# Our own drawings, in the manner of the game's 8x16 item icons. Outline, shade and
-# light are O, o and "-"; which colour number each is depends on the palette.
-DRAWINGS = {
-    "candle": """
-        ...O....
-        ..O-O...
-        ..O--O..
-        .O--O-O.
-        .O----O.
-        ..O--O..
-        ...OO...
-        ..OooO..
-        ..Oo-O..
-        ..Oo-O..
-        ..Oo-O..
-        ..Oo-O..
-        .OOOOOO.
-        O--oooOO
-        .O-ooO.O
-        ..OOOOO.""",
-    "bow": """
-        .OO.....
-        O--O....
-        .OO-OO..
-        .O.Oo-O.
-        .O..Oo-O
-        .O...OoO
-        .O...OoO
-        .O...OoO
-        .O...OoO
-        .O...OoO
-        .O..Oo-O
-        .O.Oo-O.
-        .OO-OO..
-        O--O....
-        .OO.....
-        ........""",
-    "arrow": """
-        ...O....
-        ..O-O...
-        ..O-O...
-        .O--oO..
-        .O--oO..
-        .OO-OO..
-        ..O-O...
-        ..O-O...
-        ..O-O...
-        ..O-O...
-        ..O-O...
-        .OO-OO..
-        O-O-OoO.
-        O-O-OoO.
-        O-OOOoO.
-        .O...O..""",
-    "arrow across": """
-        ................
-        ................
-        ................
-        ................
-        ................
-        .OOO........OO..
-        O---O......O-OO.
-        .OOO-OOOOOOO---O
-        ..O------------O
-        .OOOoOOOOOOOooO.
-        OoooO......OoO..
-        .OOO........O...
-        ................
-        ................
-        ................
-        ................""",
-    "raft": """
-        .OO..OOO..OOO...
-        O--OO---OO---OO.
-        O-oOO--oOO--oO-O
-        O-oOO--oOO--oOoO
-        OOOOOOOOOOOOOOOO
-        O--------------O
-        OoooooooooooooOO
-        OOOOOOOOOOOOOOOO
-        O-oOO--oOO--oOoO
-        O-oOO--oOO--oOoO
-        OOOOOOOOOOOOOOOO
-        O--------------O
-        OoooooooooooooOO
-        OOOOOOOOOOOOOOOO
-        O-oOO--oOO--oOoO
-        .OO..OOO..OOO.O.""",
-    "ladder": """
-        OOO..........OOO
-        O-OOOOOOOOOOOO-O
-        O-------------oO
-        O-OooooooooooO-O
-        O-OOOOOOOOOOOO-O
-        O-O..........O-O
-        O-OOOOOOOOOOOO-O
-        O-------------oO
-        O-OooooooooooO-O
-        O-OOOOOOOOOOOO-O
-        O-O..........O-O
-        O-OOOOOOOOOOOO-O
-        O-------------oO
-        O-OooooooooooO-O
-        O-OOOOOOOOOOOO-O
-        OOO..........OOO""",
-    "triforce": """
-        .......OO.......
-        ......O--O......
-        ......O-oO......
-        .....O---oO.....
-        .....O---oO.....
-        ....O-----oO....
-        ....O-----oO....
-        ...O-------oO...
-        ...O-------oO...
-        ..O---------oO..
-        ..O---------oO..
-        .O-----------oO.
-        .O-----------oO.
-        O--ooooooooooooO
-        OOOOOOOOOOOOOOOO
-        ................""",
-}
-# The third sheet of icons is nearly empty. These are the 8x16 slots we fill, first
-# the drawing, then its colour numbers for outline, shade and light.
-SHEET, ICONS = 0x61, {"candle": (3, 0x123), "bow": (4, 0x321), "arrow": (5, 0x321),
-                      "arrow across": (6, 0x321), "raft": (8, 0x321),
-                      "ladder": (10, 0x321), "triforce": (12, 0x321)}
+# What Seasons has no picture of looks as it does on the NES, read from that ROM.
 GREEN, BLUE, RED, ORANGE, STEEL, GOLD = range(6)            # the game's palettes
+
+
+class Art(NamedTuple):
+    """Where a picture comes from, and the new number of each of its four colours."""
+    slot: int               # 8x16 slot on the third sheet of icons, which is nearly empty
+    source: str             # "nes": sprite tiles by number; "seasons": bank, address, length
+    where: tuple
+    colours: tuple
+    mirrored: bool = False  # the right half is the left one turned over, as on the NES
+
+
+# NES sprites have no outline. The colours are such that something dark or strong in each
+# keeps it readable on grass, sand, water and the cream of the status bar.
+# This is the one place to change to show something else.
+SHEET = 0x61
+ICONS = {"candle": Art(3, "nes", (0x26,), (0, 1, 3, 2)),
+         "bow": Art(4, "nes", (0x2A,), (0, 3, 1, 2)),
+         "arrow": Art(5, "nes", (0x28,), (0, 3, 1, 2)),
+         "arrow across": Art(6, "nes", (0x86, 0x88), (0, 3, 1, 2)),
+         "raft": Art(8, "nes", (0x6C,), (0, 1, 3, 2), True),
+         "ladder": Art(10, "nes", (0x76,), (0, 1, 1, 2), True),
+         "triforce": Art(12, "seasons", (0x69, 0x7FA4, 0x40), (0, 3, 1, 1))}
+WIDE = ("raft", "ladder", "triforce")
+PALETTES = {"blue candle": STEEL, "red candle": GOLD, "bow": GOLD, "arrow": GOLD,
+            "silver arrow": STEEL, "raft": ORANGE, "ladder": ORANGE, "triforce": GOLD}
 ONE, TWO = 0, 3                     # animations: 8 or 16 pixels wide
 
 
-def drawing(name):
+def nes_tile(nes, number, colours):
+    """An 8x16 sprite that the NES always has in memory. The later ones come with the
+    title screen and stay."""
+    first, bank, table = (0, 2, 0x8000) if number < 0x70 else (0x70, 1, 0x8D3B)
+    return from_nes(nes.read(bank, nes.word(bank, table) + 16 * (number - first), 32), colours)
+
+
+def art(gb, nes, name):
     """8x16 tiles, left to right, as sprite graphics."""
-    rows = [r.strip() for r in DRAWINGS[name].strip().split("\n")]
-    colours = dict(zip("Oo-", (int(c) for c in f"{ICONS[name][1]:x}")), **{".": 0})
+    _, source, where, colours, mirrored = ICONS[name]
+    if source == "seasons":
+        tiles = recoloured(decompress(gb, *where), colours)
+    else:
+        tiles = b"".join(nes_tile(nes, n, colours) for n in where)
+    return tiles + bytes(int(f"{b:08b}"[::-1], 2) for b in tiles) if mirrored else tiles
+
+
+def recoloured(tiles, colours):
     out = bytearray()
-    for x0 in range(0, len(rows[0]), 8):
-        for row in rows:
-            dots = [colours[c] for c in row[x0:x0 + 8]]
-            out += bytes(sum((d >> b & 1) << 7 - i for i, d in enumerate(dots)) for b in (0, 1))
+    for low, high in zip(tiles[::2], tiles[1::2]):
+        dots = [colours[(low >> b & 1) | (high >> b & 1) << 1] for b in range(8)]
+        out += bytes(sum((d >> plane & 1) << b for b, d in enumerate(dots)) for plane in (0, 1))
     return bytes(out)
 
 
-def _pictures(gb):
-    for name, (slot, _) in ICONS.items():
-        gb.write(0x1B, 0x7A20 + 32 * slot, drawing(name))
+def _pictures(gb, nes):
+    for name, picture in ICONS.items():
+        gb.write(0x1B, 0x7A20 + 32 * picture.slot, art(gb, nes, name))
 
     def look(n, sheet, tile, palette, width, free=True):
         gb.write(0x3F, 0x66DC + 3 * n, bytes([sheet, tile, palette << 4 | width]),
                  expect=b"\0\0\0" if free else None)
 
     def ours(n, name, palette, width):
-        look(n, SHEET, 2 * ICONS[name][0], palette, width)
-    ours(0x48, "candle", BLUE, ONE)
-    ours(0x49, "candle", RED, ONE)
-    ours(0x4A, "bow", GOLD, ONE)
-    ours(0x4B, "arrow", GOLD, ONE)
-    ours(0x4C, "arrow", STEEL, ONE)
-    ours(0x4D, "raft", GOLD, TWO)
-    ours(0x4E, "ladder", GOLD, TWO)
+        look(n, SHEET, 2 * ICONS[name].slot, palette, width)
+    ours(0x48, "candle", PALETTES["blue candle"], ONE)
+    ours(0x49, "candle", PALETTES["red candle"], ONE)
+    ours(0x4A, "bow", PALETTES["bow"], ONE)
+    ours(0x4B, "arrow", PALETTES["arrow"], ONE)
+    ours(0x4C, "arrow", PALETTES["silver arrow"], ONE)
+    ours(0x4D, "raft", PALETTES["raft"], TWO)
+    ours(0x4E, "ladder", PALETTES["ladder"], TWO)
     look(0x4F, 0x5D, 0x08, BLUE, ONE)
     look(0x50, 0x5D, 0x08, RED, ONE)
-    ours(0x51, "triforce", GOLD, TWO)
+    ours(0x51, "triforce", PALETTES["triforce"], TWO)
     look(0x6C, 0x5D, 0x00, RED, TWO)
     look(0x6D, 0x5D, 0x00, BLUE, TWO)
 
@@ -396,24 +309,25 @@ def _menu(gb, words):
         show(0x6DA1 + 7 * treasure, *what)
 
     def icon(name, palette):
-        n = 0xA0 + ICONS[name][0]
-        return (n, palette, n + 1, palette) if len(drawing(name)) > 32 else (n, palette, 0, 0)
+        n = 0xA0 + ICONS[name].slot
+        return (n, palette, n + 1, palette) if name in WIDE else (n, palette, 0, 0)
     n = name("Candle", "It lights fires.")
     gb.write(0x3F, 0x6D63, bytes([CANDLE, 0xAE, 1]), expect=b"\x19\xBE\x01")
     gb.write(0x3F, 0x6D89, (0x7010 - 7).to_bytes(2, "little"), expect=b"\x10\x70")
-    show(0x7010, *icon("candle", BLUE), n)
-    show(0x7017, *icon("candle", RED), n)
-    show(0x7033, *icon("bow", GOLD), name("Bow", "One Rupee a shot."))
+    show(0x7010, *icon("candle", PALETTES["blue candle"]), n)
+    show(0x7017, *icon("candle", PALETTES["red candle"]), n)
+    show(0x7033, *icon("bow", PALETTES["bow"]), name("Bow", "One Rupee a shot."))
     flag(ROD, 0x98, RED, 0, 0, name("Magical Rod", "It casts a beam."))
     show(0x712F, 0x8B, 0, 0x8C, 0, name("Recorder", "Its tune calls up the wind."))
     flag(MAGIC_KEY, 0x39, BLUE, 0, 0, name("Magical Key", "It fits all."))
     flag(BOOK, 0xC0, 0, 0xC1, 0, name("Book of Magic", "Fire for the Rod."))
     flag(LETTER, 0x26, ORANGE, 0x27, ORANGE, name("Letter", "For the old woman."))
     flag(BAIT, 0xC9, BLUE, 0xCA, BLUE, name("Bait", "Fresh and tasty."))
-    flag(RAFT, *icon("raft", GOLD), name("Raft", "Sails from docks."))
-    flag(LADDER, *icon("ladder", GOLD), name("Stepladder", "Spans narrow water."))
-    flag(ARROWS, *icon("arrow", GOLD), name("Arrows", "For the Bow."))
-    flag(SILVER_ARROWS, *icon("arrow", STEEL), name("Silver Arrows", "They pierce evil."))
+    flag(RAFT, *icon("raft", PALETTES["raft"]), name("Raft", "Sails from docks."))
+    flag(LADDER, *icon("ladder", PALETTES["ladder"]), name("Stepladder", "Spans narrow water."))
+    flag(ARROWS, *icon("arrow", PALETTES["arrow"]), name("Arrows", "For the Bow."))
+    flag(SILVER_ARROWS, *icon("arrow", PALETTES["silver arrow"]),
+         name("Silver Arrows", "They pierce evil."))
     flag(BLUE_RING, 0x24, BLUE, 0, 0, name("Blue Ring", "Halves all harm."))
     flag(RED_RING, 0x24, RED, 0, 0, name("Red Ring", "Quarters all harm."))
     flag(POTION, 0x20, BLUE, 0x21, BLUE, name("Blue Potion", "Saves you once."))
@@ -427,7 +341,7 @@ def _menu(gb, words):
 def _last_page(gb, piece):
     """The third page: the pieces of the Triforce and the way to save. Seasons kept its
     essences there, the season and pieces of heart, and those are gone."""
-    a, b = (0xA0 + ICONS["triforce"][0] + i for i in (0, 1))
+    a, b = (0xA0 + ICONS["triforce"].slot + i for i in (0, 1))
     at = 0x7F80
     code, _ = assemble(f"""
         ld a,2                  ; the cursor on the right starts at, and keeps to, "save"
@@ -462,7 +376,7 @@ def _last_page(gb, piece):
         or 1
         ret
     look:
-        db {a},{GOLD},{b},{GOLD},$FF""", at)
+        db {a},{PALETTES["triforce"]},{b},{PALETTES["triforce"]},$FF""", at)
     gb.write_free(2, at, code)
     gb.write(2, 0x5C1E, b"\xCD" + at.to_bytes(2, "little"), expect=b"\xCD\xF0\x58")
     gb.write(2, 0x5C9D, bytes([piece] * 8), expect=bytes(range(1, 9)))
@@ -590,9 +504,9 @@ arrow:
     jr nc,wooden
     ld h,d
     ld l,$1B
-    ld (hl),{STEEL}
+    ld (hl),{PALETTES["silver arrow"]}
     inc l
-    ld (hl),{STEEL}
+    ld (hl),{PALETTES["silver arrow"]}
     ld l,$24
     ld (hl),{0x80 | bosses.SILVER_ARROW}
     ld l,$28
@@ -696,9 +610,9 @@ def _using(gb):
     gb.write(7, 0x5D45, b"\xCD" + word(at["beam"]) + b"\0\0\0", expect=b"\x01\x81\x07\xCD\xB1\x24")
     gb.write(7, 0x6351 + 4 * ARROW, bytes([0x80 | bosses.ARROW, 0x22, 0xFC, 0]), expect=b"\x99\xAA\xFC\x00")
 
-    # An arrow looks like the drawings: up, right, down, left.
-    slot = 2 * ICONS["arrow"][0]
-    gb.write(0x3F, 0x63A3 + 3 * ARROW, bytes([SHEET, slot, GOLD]), expect=b"\0\0\0")
+    # An arrow has four looks: up, right, down, left.
+    slot = 2 * ICONS["arrow"].slot
+    gb.write(0x3F, 0x63A3 + 3 * ARROW, bytes([SHEET, slot, PALETTES["arrow"]]), expect=b"\0\0\0")
     pictures = 0x7F00                                   # bank 12, sprites as y, x, tile, flags
     up, across = (8, 4, 0), (8, 0, 2, 8, 8, 4)
     frames = [bytes([1, *up, 0]), bytes([2, *across[:3], 0, *across[3:], 0]),
@@ -716,9 +630,9 @@ def _using(gb):
     gb.write(7, 0x6461 + 2 * ARROW, word(lists + 8))
 
 
-def install(gb):
+def install(gb, nes):
     words = Words(gb)
-    _pictures(gb)
+    _pictures(gb, nes)
     _objects(gb, words)
     _menu(gb, words)
     _using(gb)

@@ -27,6 +27,7 @@ ENEMIES, BOOMERANG = 0xCC30, 0x21
 INVINCIBLE, KNOCKED = 0xD02B, 0xD02D     # how long yet
 SOLID = {0xB0, 0x94, 0xB4, 0xF4}           # first tile of blocks, statues and water
 BOSSES = {*range(0x31, 0x3F), *range(0x41, 0x4A)} - {0x35, 0x36, 0x37}
+FRAME = 0xCC00                            # counts the frames of the game
 OWNED, KEYS, RUPEES, MAX_BOMBS, CANDLE_LEVEL, PIECES = 0xC692, 0xC66E, 0xC6A5, 0xC6AB, 0xC6AE, 0xC6BB
 DARKNESS = 0xC4AE                         # how far the picture is faded
 PARTS = 8                                  # processes for the rooms
@@ -91,6 +92,12 @@ class Dungeon(Game):
             if m[a] and m[a + 1] == 0x60:
                 return m[a + 0x0B], m[a + 0x0D]
         return self.levels.item_at(key)
+
+    def fluent(self):
+        """Does the game keep up? With many monsters it runs at half its speed."""
+        before = self.gb.memory[FRAME]
+        self.gb.tick(10, True)
+        return self.gb.memory[FRAME] - before & 0xFF > 7
 
     def take_item(self, key):
         self.clear()
@@ -209,7 +216,7 @@ def check_ditch(g, key, name):
         g.clear(60)                    # and let what they shot fly by
         g.heal()
         g.place((y - dy) * 16 + 8, (x - dx) * 16 + 8)
-        g.press("up" if dy else "left", hold=45, wait=30)
+        g.press("up" if dy else "left", hold=45 if g.fluent() else 75, wait=30)
         moved = abs((y - dy) * 16 + 8 - g.state[2]) + abs((x - dx) * 16 + 8 - g.state[3])
         g.check(f"{name}: the ditch at {x},{y} {'with' if ladder else 'without'} the ladder",
                 moved >= 28 if ladder else moved < 12)

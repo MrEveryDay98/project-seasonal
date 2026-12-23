@@ -244,7 +244,7 @@ def steps(tile, look=OWN):
 
 
 def quads(images, look):
-    """Ganon and Digdogger: four pictures of 16x16, the right ones turned over."""
+    """Ganon: four pictures of 16x16, the right ones turned over."""
     return join(*(pair(t, look | (X if i & 1 else 0), 16 * (i & 1) - 16, 16 * (i // 2) - 16)
                   for i, t in enumerate(images)))
 
@@ -371,12 +371,22 @@ ENEMIES = {
     0x78: Subids({3: [NOTHING] * 13, None: [AQUAMENTUS[0xCC]] * 3 + [AQUAMENTUS[0xC0]] + [AQUAMENTUS[0xCC]] * 9}),
     0x79: dodongo(),
     0x7B: gohmas(),
-    0x7C: [quads((0xD4, 0xD4), LEVEL)] * 4 + [Timed(8, both(0xDA, LEVEL), both(0xD8, LEVEL))] * 4,
+    0x7C: [NOTHING] * 4 + [Timed(8, both(0xDA, LEVEL), both(0xD8, LEVEL))] * 4,
     0x7D: manhandla(),
 }
-# Digdogger's lower half is the upper one upside down
-ENEMIES[0x7C][:4] = [join(*(pair(0xD4, LEVEL | x | y, -16 if not x else 0, -16 if not y else 0)
-                            for y in (0, Y) for x in (0, X)))] * 4
+
+
+def digdogger():
+    """His lower half is the upper one upside down. The small one that he becomes sits in the
+    middle, and as the NES has it, half of it shows in every other frame."""
+    body = join(*(pair(0xD4, LEVEL | x | y, -16 if not x else 0, -16 if not y else 0)
+                  for y in (0, Y) for x in (0, X)))
+    def inside(tile):
+        return Timed(1, join(one(tile, LEVEL | X, x=0), body), join(one(tile, LEVEL, x=-8), body))
+    return [Timed(4, inside(0xDA), inside(0xD8))] * 4
+
+
+ENEMIES[0x7C][:4] = digdogger()
 
 PARTS = {
     0x06: [NOTHING],            # the torches, which are part of the room

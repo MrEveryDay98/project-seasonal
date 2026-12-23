@@ -40,6 +40,9 @@ class Watch:
         self.wrong, self.miscoloured, self.unknown = {}, {}, {}    # what: [times, the first place]
         self.seen, self.crowded, self.where = 0, 0, ""
         self.g.new_game()
+        self.m[options.LOOK] = 0
+        self.g.gb.tick(4, True)
+        self.untouched = bytes(self.m[0xC4B7:0xC4BA]) == b"\xC3\x50\x0F"     # else it is only slower
         self.m[options.LOOK] = 1
         self.g.gb.hook_register(nessprites.BANK, nessprites.CODE_AT, self._asked, None)
 
@@ -203,7 +206,9 @@ def main():
         print(f"{len(found)} {name}")
         for text, (n, where) in sorted(found.items()):
             print(f"  {n:5} times {text}, first in {where}")
-    return bool(w.wrong or w.miscoloured)
+    if not w.untouched:
+        print("with the other look, objects are not drawn by the engine's own way")
+    return bool(w.wrong or w.miscoloured or not w.untouched)
 
 
 if __name__ == "__main__":

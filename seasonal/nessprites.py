@@ -34,6 +34,7 @@ BOSS_ROWS, BOSS_KINDS, TRANSFERS, GANON_COLOURS = 0xEA59, 0xEA62, 0xA000, 0xAF64
 LOOKUPS = {"interactions": (0, 0x25CB, 0x54F5, 0x14), "enemies": (0, 0x2772, 0x6EF7, 0x0C),
            "parts": (0, 0x28CF, 0x7237, 0x15), "items": (7, 0x49CA, 0x6461, 7)}
 ASK, DRAW, SHADOW, DYE, GRASS = 0x0020, 0x3EDD, 0x3EF1, 0x3F64, 0x00E8     # free in bank 0
+OBJECT, AIM = 0x3F33, 0x3FAD                                               # the same
 EMPTY = 0x15, 0x7B00                       # as many zeros as we have pictures, at most 512
 LINK_STUB, LOAD_STUB, ROOM_STUB, COMMON_STUB = 0x78B6, 0x714B, 0x717B, 0x75BB   # banks 6, $3F, $3F, 2
 REFRESH, UNUSED = 0x4154, 0x4327       # in bank $3F: what a scroll ends with, and its first step
@@ -158,6 +159,10 @@ def ganon(rom):
     return b"".join(nescolors.words(b"\x0F" + c) for c in (colours[3:], colours[:3]))
 
 
+# What a picture starts with: a kind of palette and the number of sprites, or a choice
+FIXED, OF_ITS_OWN, OF_LINK, TIMED, TESTED = 0x50, 0x60, 0x70, 0x80, 0x90
+
+
 # -- pictures as data ----------------------------------------------------------
 
 class Data:
@@ -174,13 +179,16 @@ class Data:
 
     def picture(self, p):
         if isinstance(p, pictures.Timed):
-            return self.add(bytes([0x50, p.mask]) + word(self.picture(p.later)) + word(self.picture(p.first)))
+            return self.add(bytes([TIMED, p.mask]) + word(self.picture(p.later)) + word(self.picture(p.first)))
         if isinstance(p, pictures.If):
-            return self.add(b"\x60" + word(p.where) + bytes([p.value]) + word(self.picture(p.then))
+            return self.add(bytes([TESTED]) + word(p.where) + bytes([p.value]) + word(self.picture(p.then))
                             + word(self.picture(p.other)))
-        out = bytes([p.mode << 4 | len(p.sprites)])
+        kinds = {OF_ITS_OWN if s.look & pictures.OWN else FIXED if s.look & 7 else OF_LINK for s in p.sprites}
+        if len(kinds) > 1 and not p.mode:
+            raise ValueError("a picture has one kind of palette")
+        out = bytes([(p.mode << 4 or max(kinds, default=FIXED)) | len(p.sprites)])
         for s in p.sprites:
-            out += bytes([s.y + 16 & 255, s.x + 8 & 255, s.tile, s.look])
+            out += bytes([s.y + 16 & 255, s.x + 8 & 255, s.tile, s.look & ~pictures.OWN & 255])
         return self.add(out)
 
     def pointer(self, p):
@@ -309,51 +317,111 @@ arm:
     ld (de),a
     ret
 
-; ---- draw: hl = one after the zero, on the stack the object's place in the list of them all
+; ---- draw an object: hl = its $xB. This stands for what the engine does before it draws, and
+; for the drawing, and leaves the engine nothing to do. It runs for every object in every frame,
+; so it is long rather than slow.
+object:
+    ldh a,($AA)             ; the camera
+    ld c,a
+    ldh a,($A8)
+    ld b,a
+    ld a,(hl+)
+    sub b
+    add a,$10
+    ld b,a
+    inc l
+    ld a,(hl+)
+    sub c
+    ldh ($8D),a
+    inc l
+    ld a,(hl)               ; the height
+    add a,b
+    ldh ($8C),a
+    ld a,l
+    add a,$0B
+    ld l,a
+    ld a,(hl+)
+    rlca
+    ret nc                  ; not to be seen
+    ld a,(hl+)              ; the palette it has by nature
+    ld c,a
+    ld a,(hl+)              ; and the one it shows
+    ldh ($8F),a
+    inc l
+    ld e,(hl)
+    inc l
+    ld a,(hl)
+    sub emptyhigh
+    cp 2
+    jr nc,foreign
+    push hl
+    ld h,a
+    ld l,e
+    add hl,hl
+    ld de,places
+    add hl,de
+    ld a,(hl+)
+    ld h,(hl)
+    ld l,a
+    pop de
+    jr painted
+foreign:                    ; a picture of the game's own
+    ld a,l
+    sub $14
+    ld l,a
+    jp $0F50
+
+; ---- the same while the screen scrolls: the engine has done the first part, and hl is one
+; after the zero. On the stack is the object's place in the list of them all.
 draw:
     dec hl
     ld a,h
     sub emptypage
     cp 2
-    jp nc,end               ; really empty
+    jr nc,gone              ; really empty
     ld h,a
     add hl,hl
     ld bc,places
     add hl,bc
-    call follow
-    pop de
-    push de
-    ld a,(de)
-    inc e
-    and $C0
-    ld c,a
-    ld a,(de)
-    ld d,a
-    ld a,c
-    add a,$1B
+    ld a,(hl+)
+    ld h,(hl)
+    ld l,a
+    pop bc
+    push bc
+    ld a,(bc)               ; the object's $xB
     ld e,a
-    ld a,(de)               ; the palette it has by nature
+    inc c
+    ld a,(bc)
+    ld d,a
+    set 4,e
+    ld a,(de)
+    ld c,a
+    call painted
+gone:
+    pop hl
+    ld (hl),0
+    ret
+
+; ---- hl = the picture, de = somewhere in the object from $x8 on, c = its natural palette
+painted:
+    ldh a,($8F)
+    xor c
     and 7
-    ld b,a
-    inc e
-    ld a,(de)               ; and the one it shows
-    and 7
-    cp b
     jr z,steady
+    ldh a,($8F)
+    and 7
     cp 5
     jr z,hurt
 steady:
-    ld a,c
+    ld a,e
+    cp $C0
+    jr nc,calm              ; a part
     cp $80
-    jr z,living
-    or a
-    jr nz,calm
-    ld a,d
-    cp $D0
-    jr nz,calm
+    jr c,friend
 living:                     ; a monster, or Link: hurt?
     ld a,e
-    add a,$0F
+    and $C0
+    add a,$2B
     ld e,a
     ld a,(de)
     dec a
@@ -363,23 +431,34 @@ hurt:
     ld a,(frame)
     and 3
     or $80
-    ld b,a
+    ld c,a
+    jr set
+friend:
+    ld a,d
+    cp $D0
+    jr nz,calm
+    bit 6,e
+    jr z,living
 calm:
-    ld a,b
-    ldh ($8E),a             ; bit 7: for every sprite, whatever it says itself
+    res 7,c
+set:
+    ld a,c
+    ldh ($8E),a             ; bit 7: this palette for every sprite, whatever it says itself
 walk:
     ld a,(hl)
-    cp $50
+    cp $80
     jr c,list
     inc hl
-    cp $60
+    cp $90
     jr nc,test
     ld a,(frame)
     and (hl)
     inc hl
     jr z,other
 take:
-    call follow
+    ld a,(hl+)
+    ld h,(hl)
+    ld l,a
     jr walk
 other:
     inc hl
@@ -404,18 +483,88 @@ anywhere:
     jr nz,other
     jr take
 
-list:
+list:                       ; how the palettes come about, and the number of sprites
     ld c,a
     and $0F
     jp z,end
-    ld a,c
-    and $F0
-    jr z,colours
     ldh a,($8E)
+    ld b,a
     rlca
-    jr c,colours
+    jp c,same
     ld a,c
     and $F0
+    cp fixed
+    jp c,moody
+    jr z,none
+    cp own
+    ld a,b
+    jr z,add
+ring:                       ; Link's row goes with his ring
+    ld a,($D01B)
+    and 3
+    jr z,add
+    add a,3
+    jr add
+none:
+    xor a
+add:                        ; b: what is added to each sprite's own bits
+    and 7
+    ld b,a
+    ldh a,($8F)
+    and $80
+    or b
+    ld b,a
+    ld a,c
+    and $0F
+    ld c,a
+    inc hl
+    ldh a,($9D)
+    ld e,a
+    cp $A0
+    jp nc,end
+    ld d,$CB
+quick:
+    ldh a,($8C)
+    add a,(hl)
+    inc hl
+    cp $A0
+    jr nc,unseen
+    ld (de),a
+    ldh a,($8D)
+    add a,(hl)
+    cp $A8
+    jr nc,unseen
+    inc e
+    ld (de),a
+    inc hl
+    inc e
+    ld a,(hl+)
+    ld (de),a
+    inc e
+    ld a,(hl+)
+    or b
+    ld (de),a
+    inc e
+    ld a,e
+    cp $A0
+    jr z,full
+    dec c
+    jr nz,quick
+full:
+    ld a,e
+    ldh ($9D),a
+end:
+    or a                    ; no carry: the engine need not draw
+    ret
+unseen:
+    inc hl
+    inc hl
+    inc hl
+    dec c
+    jr nz,quick
+    jr full
+
+moody:                      ; it changes with the time or the room
     cp $20
     jr z,blink
     jr nc,byroom
@@ -435,9 +584,15 @@ byroom:
     call inroom
     pop hl
 all:
-    or $80
-    ldh ($8E),a
-colours:
+    ld b,a
+same:                       ; all sprites have the palette in b
+    ld a,b
+    and 7
+    ld b,a
+    ldh a,($8F)
+    and $80
+    or b
+    ld b,a
     ld a,c
     and $0F
     ld c,a
@@ -445,19 +600,19 @@ colours:
     ldh a,($9D)
     ld e,a
     cp $A0
-    jp nc,end
+    jr nc,end
     ld d,$CB
-sprite:
+slow:
     ldh a,($8C)
     add a,(hl)
     inc hl
     cp $A0
-    jr nc,unseen
+    jr nc,hidden
     ld (de),a
     ldh a,($8D)
     add a,(hl)
     cp $A8
-    jr nc,unseen
+    jr nc,hidden
     inc e
     ld (de),a
     inc hl
@@ -465,48 +620,24 @@ sprite:
     ld a,(hl+)
     ld (de),a
     inc e
-    ldh a,($8E)
-    bit 7,a
-    jr nz,given
-    bit 4,(hl)
-    jr nz,given
-    ld a,(hl)
-given:
-    and 7
-    jr nz,dyed
-    ld a,($D01B)            ; the first row goes with Link's ring
-    and 3
-    jr z,dyed
-    add a,3
-dyed:
-    ld b,a
     ld a,(hl+)
     and $68
-    or b
-    ld b,a
-    ldh a,($8F)
-    and $80
     or b
     ld (de),a
     inc e
     ld a,e
     cp $A0
     jr z,full
-next:
     dec c
-    jr nz,sprite
-full:
-    ld a,e
-    ldh ($9D),a
-end:
-    pop hl
-    ld (hl),0
-    ret
-unseen:
+    jr nz,slow
+    jr full
+hidden:
     inc hl
     inc hl
     inc hl
-    jr next
+    dec c
+    jr nz,slow
+    jr full
 
 ; ---- palettes: hl = the game's data, de = where to, b = how many. Carry must stay.
 dye:
@@ -637,8 +768,8 @@ def install(gb, world, rooms=()):
     rom = world.rom
     places = _tiles(gb, rom)
     # The code comes first, so that it does not move; what it refers to is found on a second go
-    names = {**PAGES, "shield": 0xC6A9, "frame": FRAME, "room": ROOM, "group": GROUP, "dungeon": DUNGEON,
-             "tilebank": TILE_BANK, "emptypage": EMPTY[1] >> 8, "places": PLACES, **_bank_0(gb)}
+    names = {**PAGES, "fixed": FIXED, "own": OF_ITS_OWN, "shield": 0xC6A9, "frame": FRAME, "room": ROOM, "group": GROUP, "dungeon": DUNGEON,
+             "tilebank": TILE_BANK, "emptypage": EMPTY[1] >> 8, "emptyhigh": EMPTY[1] >> 8 | 0xC0, "places": PLACES, **_bank_0(gb)}
     unknown = dict.fromkeys(("poses", "small", "magic", "ganon", "colour", "sets"), 0)
     data = Data(CODE_AT + len(assemble(CODE, CODE_AT, {**names, **unknown})[0]))
     frames, small, magic = pictures.link()
@@ -757,6 +888,24 @@ def _hooks(gb, labels):
     nes:
         OURS
         jp draw""")
+    # Before the engine draws it writes a jump into memory, to what it asks for each object's
+    # place. We answer that
+    stub(0, OBJECT, """
+        OURS
+        jp object""")
+    stub(0, AIM, f"""
+        ld (hl),$50             ; as it was
+        inc l
+        ld (hl),$0F
+        ld a,(look_is)
+        or a
+        ret z
+        ld (hl),{OBJECT >> 8}
+        dec l
+        ld (hl),{OBJECT & 255}
+        inc l
+        ret""")
+    gb.write(0, 0x0DBF, call(AIM, 5), expect=bytes.fromhex("3E5022360F"))
     # Two ends of the loop over an object's sprites are made one. That leaves room for a jump
     # to us, for pictures of no sprites
     gb.write(0, 0x0E9C, b"\x23\x23\x23\x18\xF1\xC3" + word(DRAW), expect=bytes.fromhex("2323230D20CD18F1"))

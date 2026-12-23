@@ -425,13 +425,19 @@ $56, $57, $5A, $5E, $5F, $61-$63 NES sprites.
 With `look=nes` every sprite is the NES's. The NES's sprite table is 256 tiles, just the room
 that Seasons gives to its objects' sheets ($8000-$8FFF), so all of it is in video memory at
 once, one version for each level, and no sheet is loaded. Three things the table lacks lie in
-the other bank: the small heart, and the sword and the rod at a slant, turned from the
-upright ones when the ROM is built.
+the other bank: the small heart, the sword and the rod at a slant, turned from the upright
+ones when the ROM is built, and what can be pushed, which the NES draws with tiles of the
+background: rock, gravestone and block.
 
 `nespictures.py` says which NES tiles stand for which frame of which object. Only pictures are
 exchanged: the objects keep their code, timing and hit boxes. They name palettes by their NES
 rows; the eight palettes are the level's four rows, Link's with the blue and the red ring, and
-Ganon's two in level 9 (elsewhere the pushed block's). An object the table does not know is
+Ganon's two in level 9. The fourth row goes by the room, as on the NES: with the first monster
+of a room in a level (Aquamentus, Dodongo, Digdogger, Gleeok, Ganon), and outdoors with the
+stone that can be pushed there. A byte for each room (bank $44, page $45) says which set of
+colours it has and how its Keese look. The palettes are loaded with the game's own, once more
+when tiles are, as only then the new room's number is known after a warp, and at the end of a
+scroll. An object the table does not know is
 left out.
 
 Crowded rooms leave no time for a test at every object, or the game with its own look gets
@@ -439,20 +445,30 @@ slower. So our pictures have addresses in a row of zeros in bank $15, which to t
 pictures of no sprites. Only the way out for those was changed. To make room for the jump, two
 equal ends of the drawing loop became one.
 
+In the NES look that way would be slower than Seasons' own. But before it draws, the engine
+writes a jump into memory ($C4B7) to what tells it each object's place on the screen. There we
+put our own routine, which finds the place and draws, and tells the engine to skip the object.
+While the screen scrolls the first way is used. A picture says at its start how all its
+sprites get their palettes, so that this is found out only once.
+
 The hooks, all of which ask `options.LOOK` first and else do what was there:
 
 | Where | What |
 |---|---|
 | 00:25CB, 00:2772, 00:28CF, 07:49CA (`rst $20`) | which picture a frame has |
-| 00:0E5F, 00:0E9C (00:3EDD) | drawing |
+| 00:0E5F, 00:0E9C (00:3EDD) | drawing during a scroll |
+| 00:0DBF (00:3FAD), and 00:3F33 | drawing otherwise |
 | 00:0545 (00:3F64) | palettes |
 | 00:0EE0 (00:3EF1), 00:0F28 (00:00E8) | no shadows and no grass around the feet |
 | 06:450C (06:78B6) | Link's pose |
 | 3F:4125, 3F:4307, 3F:445B (3F:714B), 02:512F (02:75BB) | tiles |
+| 3F:4154 (3F:717B) | palettes after a scroll |
 
 Code and pictures are in bank $44, tiles in $45, the zeros at $15:7B00. No memory is used. The straight swords for a
 stab are frames 0, 2, 4 and 6 of item 05: up, right, down, left.
-`tools/check_sprites.py` compares every sprite on the screen with the table in the ROM.
+`tools/check_sprites.py` compares every sprite on the screen with the table in the ROM, and its
+colours with those of the room. `tools/check_colours.py` runs the NES game in an emulator and
+compares the colours of every kind of monster in every level with ours.
 
 ## Zelda 1's scenery and menus (`seasonal/neslook.py`)
 

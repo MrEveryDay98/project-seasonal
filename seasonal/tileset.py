@@ -51,6 +51,8 @@ RIM = [(0x31, 0x30, 0x52, 0x32), (0x34, 0x30, 0x53, 0x33),
 # Cliff face: left end, middle, right end; the lowest row has its own ends.
 FACE, FACE_FOOT = (0x45, 0x54, 0x46), (0x50, 0x54, 0x51)
 
+FACE_ROWS = 1                  # how tall every cliff face is, in squares
+
 # Metatile ids by behaviour. INERT ids do nothing special in the engine, so they
 # suit anything that is only solid or only open.
 DIGGABLE = [0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
@@ -121,28 +123,30 @@ class Tileset:
         r = self.rooms[room]
         return 2 in (r["palette_outer"], r["palette_inner"]) or self.regions[room] == AUTUMN
 
+    def _rock_at(self, x, y):
+        s = self.at(x, y)
+        return s in ROCK or s == CAVE and self.at(x, y - 1) in ROCK | {None}
+
     def _classify(self):
         w, h = 16 * W, 8 * ROWS
-        rock = {(x, y) for y in range(h) for x in range(w)
-                if self.map[y][x] in ROCK
-                or self.map[y][x] == CAVE and self.at(x, y - 1) in ROCK | {None}}
+        rock = {(x, y) for y in range(h) for x in range(w) if self._rock_at(x, y)}
         self.rock = rock
-        # The foot of each cliff shows its face; what is behind is plateau.
-        self.face = set()
-        for x, y in rock:
-            foot = y
-            while (x, foot + 1) in rock:
-                foot += 1
-            top = y
-            while (x, top - 1) in rock:
-                top -= 1
-            if foot + 1 < h and foot - y < (2 if foot - top >= 4 else 1):
+        # Every cliff shows the same height of face, so its rim follows its foot.
+        self.face = {(x, y) for x, y in rock
+                     if any(y + k < h and (x, y + k) not in rock for k in range(1, FACE_ROWS + 1))}
+        top = rock - self.face
+        for x, y in sorted(top):     # knobs too small for a rim are plain rock
+            left, right = (x - 1, y) in top, (x + 1, y) in top
+            if left and right or left and (x - 2, y) in top or right and (x + 2, y) in top:
+                continue
+            a = b = y
+            while (x, a - 1) in top:
+                a -= 1
+            while (x, b + 1) in top:
+                b += 1
+            if b - a < 2 and b + 1 < h and (x, b + 1) in self.face:
                 self.face.add((x, y))
         self.top = rock - self.face
-        for x, y in rock:            # cave mouths need a face to sit in
-            if self.map[y][x] == CAVE:
-                self.top.discard((x, y))
-                self.face.add((x, y))
         self.water = {(x, y) for y in range(h) for x in range(w) if self.map[y][x] in WET}
         # Pair trees up into Seasons' big round ones, then plant plateaus.
         self.big = {}
@@ -176,8 +180,10 @@ class Tileset:
             return "paving"
         if (x, y) in self.big or (x, y) in self.bushes:
             return None
-        if (x, y) in self.top:
-            return "grass" if self._wooded(x, y) else "dirt"
+        if (x, y) in self.top:       # go by the surroundings, not one screen's edge
+            near = [self._wooded(x + i, y + j) for i in range(-2, 3) for j in range(-2, 3)
+                    if (x + i, y + j) in self.top]
+            return "grass" if sum(near) * 2 > len(near) else "dirt"
         if s not in GROUNDS:
             return None
         if any((x + i, y + j) in self.water for i in (-1, 0, 1) for j in (-1, 0, 1)):
@@ -275,13 +281,25 @@ class Tileset:
             out.append(self.q("main", m, i))
         return out
 
+    def _foot(self, x, y):
+        """Row where the cliff face at this square meets the ground."""
+        while (x, y + 1) in self.face:
+            y += 1
+        return y
+
     def _cliff(self, x, y):
-        out = []
-        foot = (x, y + 1) not in self.face
+        """Cliff face. Parts that stand further forward (their foot is lower)
+        keep their own edges all the way down, so depth reads correctly."""
+        out, foot = [], self._foot(x, y)
         for i in range(4):
-            end = (x + i % 2 * 2 - 1, y) not in self.face and x + i % 2 * 2 - 1 in range(16 * W)
-            row = FACE_FOOT if foot else FACE
-            out.append(self.q("main", row[i % 2 * 2 if end else 1], i))
+            side = x + i % 2 * 2 - 1
+            end = side in range(16 * W) and (
+                (side, y) not in self.face or self._foot(side, y) != foot)
+            row = FACE_FOOT if y == foot else FACE
+            piece = row[i % 2 * 2 if end else 1]
+            if i < 2 and y > 0 and (x, y - 1) not in self.rock:   # rounded cap
+                piece = RIM[i][0 if end else 1]
+            out.append(self.q("main", piece, i))
         return out
 
     def _structure(self, x, y):

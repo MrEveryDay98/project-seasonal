@@ -61,6 +61,8 @@ so on). Cave indexes refer to slots; use `level_number` for display.
 - Mountains are plateaus: a rim with red and cream trim, a layered cliff face on
   the south side, and flowery grass with bushes and big trees (forest) or
   bare ground with a few boulders (mountain) on top.
+- Every cliff face is one square tall, so the rim always follows the foot. Uneven
+  heights, or faces at different depths drawn as one band, break the perspective.
 - NES trees are paired into Seasons' large round trees where a 2x2 block fits;
   the rest use the one-tile tree.
 - Level entrances use Syrup's hut where the NES had a tree, and the Subrosian

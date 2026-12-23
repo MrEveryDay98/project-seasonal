@@ -28,33 +28,43 @@ def ptr(addr):
     return addr.to_bytes(2, "little")
 
 
-def build(world, seasons_path, boss_art=None, settings=None):
+def build(world, seasons_path, boss_art=None, settings=None, tell=lambda done, what: None):
     """`boss_art`: options for bossart.choose(). The extra ROMs in it lend pictures of
-    items, too. `settings`: what a new cartridge starts with, see options.py."""
+    items, too. `settings`: what a new cartridge starts with, see options.py.
+    `tell` hears how far it is, from 0 to 1, and what is being made."""
     boss_art = boss_art or {}
+    tell(0, "Reading Hyrule from your NES game")
     gb = GbRom.load(seasons_path)
     art = bossart.choose(world.rom, gb, **boss_art)
     ts = Tileset(world, gb)       # reads art, so before anything is patched
     ts.boss_art = art
     gb.expand()
+    tell(.09, "Laying out the overworld")
     write_layouts(gb, GROUP, LAYOUT_BANK, *compress_layouts(ts.layouts))
     _tileset(gb, ts)
     _blank_group(gb, ts.regions)
     ts.borrowed = items.install(gb, world.rom, boss_art.get("ages"), boss_art.get("awakening"))
+    tell(.14, "Hiding the secrets")
     secrets.install(gb, world, ts)
     caves.install(gb, world, ts)
     enemies.install(gb, world, ts)
+    tell(.22, "Building the nine levels")
     levels = dungeons.install(gb, world, ts, (GROUP, START_ROOM, 0, 2, START_Y, START_X))
     foes.install(gb, *art)
+    tell(.28, "Drawing the map")
     mapscreen.install(gb, world, ts)
+    tell(.32, "Writing down the music")
     ts.sound_labels, tracks = music.install(gb, world.rom, boss_art.get("ages"), boss_art.get("awakening"))
     screen = settings_screen.install(gb, options.install(gb, settings, dict(music=tracks)))
     settings_screen.on_sound_change(gb, screen, music.soundcode.BANK, ts.sound_labels)
     shield.install(gb)
     stab.install(gb)
+    tell(.48, "Painting the title screen")
     story.install(gb, world.rom)
     title.install(gb, world.rom)
+    tell(.5, "Adding Zelda 1's graphics")
     neslook.install(gb, world, ts, levels)
+    tell(.91, "Adding Zelda 1's characters")
     nessprites.install(gb, world, dungeons.monsters(world))
     _new_game(gb)
     return gb.finish("SEASONAL"), ts

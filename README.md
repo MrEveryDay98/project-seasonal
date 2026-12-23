@@ -19,6 +19,17 @@ are ignored by git; keep it that way.
 
 ## Use
 
+### In a browser
+
+    python tools/make_page.py                     # build/project-seasonal.html
+
+makes one file that holds the whole builder. Open it (a double click will do), drop the
+ROMs or zips on it, choose the options and save the ROM. It needs neither Python nor the
+internet, and the ROMs stay on the computer. The first run gets Pyodide from npm. The page
+itself is in `page/`.
+
+### On the command line
+
     python -m seasonal build   path/to/nes.nes path/to/seasons.gbc   # build/seasonal.gbc
 
 Seasons has nothing that looks like two of the bosses, Patra and Lanmola, and only near

@@ -83,7 +83,6 @@ so on). Cave indexes refer to slots; use `level_number` for display.
   eight squares around them are open and can never block a route.
 - Water and trees are plain walls for now, so the flippers, raft and candle will
   need them changed.
-- The map screen is blank: it still expects Seasons' maps.
 
 ## Caves
 
@@ -98,6 +97,19 @@ so on). Cave indexes refer to slots; use `level_number` for display.
   when Link comes in, and once the item is taken neither of them is there again.
 - What he says is read from the NES ROM at build time and written over the text the
   old men had in Seasons. More caves will need more room for text.
+
+## Map screen
+
+- `mapscreen.py` picks one tile of Seasons' own overworld map for each screen: the
+  one that looks most like the screen when both are seen as 7x7 squares of water,
+  grass, sand, dirt and rock. Woods, ponds, graves, desert and open level entrances
+  have fixed tiles. Hidden entrances are not given away.
+- The map is 16x8, so the rest of the screen is made from the frame of Seasons' map.
+  The finished tilemap is in bank $4C and copied over the game's own in WRAM.
+- Only the first palette of the map is changed, to give the brown woods their color.
+- Rooms $00-$7F of any group show the overworld with the marker on that number, so a
+  cave shows its own screen. Rooms $80 and up show the game's dungeon map.
+- Pop-ups and place names are turned off. `tools/check_map.py` tests the screen.
 
 ## Next
 

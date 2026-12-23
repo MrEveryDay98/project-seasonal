@@ -3,7 +3,7 @@ import random
 
 import pytest
 
-from seasonal import caves  # noqa: E402
+from seasonal import caves, mapscreen  # noqa: E402
 from seasonal.art import decompress
 from seasonal.gbrom import GbRom
 from seasonal.tileset import compress_layouts, decompress_layout
@@ -75,3 +75,14 @@ def test_graphics_decompression():
     gb.write(5, 0x7FFF, b"a")
     gb.write(6, 0x4000, b"b")
     assert decompress(gb, 0x05, 0x7FFF, 2) == b"ab"
+
+
+def test_map_tile_choice():
+    sea, meadow = [mapscreen.WATER] * 49, [mapscreen.GRASS] * 49
+    shore = [mapscreen.WATER] * 21 + [mapscreen.PALE] * 28
+    tiles = {(1, 0): sea, (2, 0): meadow, (3, 0): shore}
+
+    def picture(classes):
+        return [[float(c == k) for k in range(5)] for c in classes]
+    assert mapscreen._best(picture(meadow), tiles) == (2, 0)
+    assert mapscreen._best(picture(sea[:28] + shore[28:]), tiles) == (3, 0)

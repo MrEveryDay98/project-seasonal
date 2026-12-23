@@ -1,11 +1,15 @@
 """Compare the game in the NES look with the NES, dot by dot.
 
-    python tools/check_look.py NES.nes SEASONS.gbc build/seasonal.gbc [pictures/] [overworld] [levels] [caves]
+    python tools/check_look.py NES.nes SEASONS.gbc build/seasonal.gbc [pictures/] [parts]
 
 Loads every overworld screen, cave and room of the levels in PyBoy and draws what is in
 video memory. Overworld squares must equal the NES map except where our map differs on
 purpose; in the levels the floor and the walls must be the NES's; and no tile that came
-from Seasons may be left anywhere. Exits non-zero if something is wrong.
+from Seasons may be left anywhere. The parts, all if none is named: overworld, levels,
+caves; secrets, where every secret is opened with what Link would use, and what appears
+must be the NES's as well; menus, a walk through every other screen in both looks, where
+none of the shapes that Seasons shows there may be seen in the other. Exits non-zero if
+something is wrong.
 """
 import os
 import sys
@@ -15,16 +19,17 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from PIL import Image
 
 from playtest import TEXT_ACTIVE, Game
-from seasonal import caves, dungeons, nesrooms, options
+from seasonal import caves, dungeons, items, nesrooms, options, title
 from seasonal.gbrom import GbRom
 from seasonal.nescolors import rgb555
 from seasonal.nesrom import NesRom
+from seasonal.nestiles import dots
 from seasonal.render import tile_pixels
 from seasonal.tileset import DROP, FIRST_CAVE, ROWS, Tileset, W
 from seasonal.world import World
 
 SETTLE = 40
-PARTS = [a for a in sys.argv[1:] if a in ("overworld", "levels", "caves")]      # all if none is named
+PARTS = [a for a in sys.argv[1:] if a in ("overworld", "levels", "caves", "secrets", "menus")]
 
 
 class Screen:
@@ -196,8 +201,6 @@ def leftovers(screen, world, columns, rows):
         candle = nesrooms.Sheet({})
         nesrooms.drawn_candle(candle, world.rom, 0)
         KNOWN.update((shape(nesrooms.dots(t)), True) for t in candle.tiles.values())
-        from seasonal import items
-        from seasonal.nestiles import dots
         for overworld in (False, True):
             KNOWN.update((shape(t), True) for t in tile_pixels(world.rom, overworld))
         for n in nesrooms.FLAMES:
@@ -209,6 +212,170 @@ def leftovers(screen, world, columns, rows):
             if shape(screen.dots(x, y)[0]) not in KNOWN:
                 out.append(f"unknown tile at {x},{y}")
     return out
+
+
+def check_secrets(roms, out):
+    """What a bomb, fire, a push or a tune changes on the screen."""
+    from check_secrets import Player, act
+    from seasonal import secrets
+    g = Player(roms)
+    m = g.gb.memory
+    m[options.LOOK] = 1
+    wrong, pictures = [], {}
+    every = [s for s in secrets.secrets(g.world, g.ts) if s[1] != secrets.LYING]
+    for i, (room, kind, square, spot, tile, *_) in enumerate(every):
+        where = (0x88, 0x38) if kind == secrets.TUNE else (0x58, 0x78)
+        g.give(0x00, 0x05, 0x07, 0x14)
+        g.go(room, *where)
+        act(g, kind, square)
+        g.read()
+        if g.state[0] != 4:                # Link has walked right into it
+            g.go(room, *where)
+        for when in "opened", "seen again":
+            screen = Screen(g.gb)
+            if g.tile(spot) != tile:
+                wrong.append(f"secret {room:02x}: not {when}")
+            wrong += [f"secret {room:02x}: {when}, {left}" for left in leftovers(screen, g.world, W, ROWS)]
+            if when == "opened":
+                pictures[i % 8, i // 8] = screen.picture(2 * W, 2 * ROWS)
+                g.go(room, *where)
+    if out:
+        sheet(pictures, 8, os.path.join(out, "secrets.png"))
+    g.close()
+    print(f"secrets: {len(every)} opened")
+    return wrong
+
+
+# --- everything around the game -------------------------------------------------
+
+def in_view(gb):
+    """The tiles one sees. Yields (what, rows of dots). The background is taken from the
+    picture, for the game changes layers while it is drawn."""
+    m, picture = gb.memory, gb.screen.image.convert("RGB")
+    vram = [bytes(m[b, 0x8000:0x8FFF]) + b"\0" for b in (0, 1)]
+    for y in range(18):
+        for x in range(20):
+            data = list(picture.crop((8 * x, 8 * y, 8 * x + 8, 8 * y + 8)).getdata())
+            yield f"at {x},{y}", [data[i:i + 8] for i in range(0, 64, 8)]
+    for i in range(0, 160, 4):
+        y, x, n, a = m[0xFE00 + i:0xFE04 + i]
+        if 0 < y < 160 and 0 < x < 168:
+            for half in 0, 1:
+                at = 16 * ((n & 0xFE) + half)
+                yield f"sprite {n:02x}", dots(vram[a >> 3 & 1][at:at + 16])
+
+
+def turned(rows):
+    """The same for a tile and its mirror images."""
+    return min(shape(r) for r in (rows, rows[::-1], [q[::-1] for q in rows], [q[::-1] for q in rows[::-1]]))
+
+
+def telling(rows):
+    """Not one of those that any two sets of pictures have in common: lines, points, blanks."""
+    counts = Counter(d for row in rows for d in row).most_common()
+    return len(set(map(tuple, rows))) > 3 and len(set(zip(*rows))) > 3 and sum(n for _, n in counts[1:]) > 9
+
+
+def walk(rom, look, starts):
+    """The names of the screens as they come up, with the game standing at each."""
+    g = Game(rom)
+    m = g.gb.memory
+
+    def press(*buttons, wait=60):
+        for b in buttons:
+            m[options.LOOK] = look
+            g.press(b, wait=wait)
+    while (m[0xC2E6], m[0xC2E7]) != (2, 0):
+        g.gb.tick(1, False)
+    m[options.LOOK] = look
+    g.gb.tick(600, True)
+    yield "story", g
+    g.gb.tick(10, True)
+    press("start", wait=100)
+    yield "title", g
+
+    def point_at(line):
+        for _ in range(8):
+            if m[0xCBBC] == line:
+                break
+            press("down", wait=20)
+    for name, *buttons in (("files", "start"), ("new file", "a"), ("name", "a"), ("files again", "a", "start", "a"),
+                           ("settings", SIGN, "a"), ("back", "b"), ("copy", COPY, "a"), ("back from it", "a"),
+                           ("erase", COPY, "right", "a"), ("back again", "a"), ("speed of messages", 0, "a")):
+        for b in buttons:
+            press(b) if isinstance(b, str) else point_at(b)
+        yield name, g
+    press("a", wait=400)
+    for full in (False, True):
+        bag = "full" if full else "empty"
+        if full:
+            fill(m)
+        for name, *buttons in (("status bar", "right"), ("first page", "start"), ("second page", "select"),
+                               ("map", "start", "select"), ("game", "select")):
+            press(*buttons)
+            yield f"{name}, {bag}", g
+    press("start", "select", "down", "down", "right", "a", wait=90)
+    yield "save", g
+    press("a", wait=90)
+    for level in 1, 9:
+        go(g, *starts[level])
+        yield f"Level {level}", g
+        press("select")
+        yield f"map of Level {level}", g
+        press("select")
+    m[0xC6A2] = 0
+    g.gb.tick(400, True)
+    yield "game over", g
+    g.close()
+
+
+VINES = {f"at {x},{y}" for x in range(20) for y in range(11)}      # of the title: the NES's in both looks
+COPY, SIGN = 3, 4                          # lines of the list of files
+
+
+def fill(m):
+    """One of everything in the bag, and every screen seen."""
+    for i in items.ITEMS.values():
+        m[0xC692 + i.treasure // 8] |= 1 << i.treasure % 8
+    for i, t in enumerate((5, 3, 6, 7, 0xE, 0x13, 0x16, 0x19, 4)):
+        m[0xC680 + i] = t
+    m[0xC6A9], m[0xC6AC], m[0xC6AE], m[0xC6B1], m[0xC6BB] = 2, 3, 2, 2, 0xFF
+    m[0xC6A2], m[0xC6A3], m[0xC6AA], m[0xC6AB], m[0xCBEA] = 37, 52, 0x12, 0x12, 0xFF
+    for r in range(128):
+        m[0xC900 + r] |= 0x10
+
+
+def check_menus(rom, world, out):
+    """Nothing that is seen with Seasons' look, but for what is the NES's anyway."""
+    old, names, starts = {}, [], dungeons.Levels(world).start
+    ours = {turned(t) for overworld in (False, True) for t in tile_pixels(world.rom, overworld)}
+    nes = title.NesTitle(world.rom)
+    ours |= {turned(nes.tile(n)) for n in range(0x70, 0xF0)}
+    for n in range(0, 0xF8, 2):
+        both = nes.sprite(n) if n >= 0x70 else items.nes_tile(world.rom, n)
+        ours |= {turned(dots(both[i:i + 16])) for i in (0, 16)}
+    for name, g in walk(rom, 0, starts):
+        names.append(name)
+        for where, rows in in_view(g.gb):
+            if name == "title" and where in VINES:
+                continue
+            if telling(rows) and turned(rows) not in ours:
+                old.setdefault(turned(rows), name)
+    # The NES has nothing like the small arrows beside a choice; a triangle is a triangle
+    for left in range(5):
+        arrow = [[int(left <= x < left + 4 - abs(3 - y)) for x in range(8)] for y in range(8)]
+        for rows in arrow, arrow[-1:] + arrow[:-1]:
+            old.pop(turned(rows), None)
+    wrong, pictures = [], {}
+    for i, (name, g) in enumerate(walk(rom, 1, starts)):
+        pictures[i % 6, i // 6] = g.gb.screen.image.convert("RGB").copy()
+        for where, rows in in_view(g.gb):
+            if telling(rows) and turned(rows) in old:
+                wrong.append(f"{name}: {where} is as in Seasons ({old[turned(rows)]})")
+    if out:
+        sheet(pictures, 6, os.path.join(out, "menus.png"))
+    print(f"menus: {len(names)} screens, {len(old)} shapes of Seasons looked for")
+    return wrong
 
 
 def main():
@@ -225,7 +392,9 @@ def main():
     wrong = []
     for part, check in (("overworld", lambda: check_overworld(game, world, ts, out)),
                         ("levels", lambda: check_levels(game, world, dungeons.Levels(world), out)),
-                        ("caves", lambda: check_caves(game, world, out))):
+                        ("caves", lambda: check_caves(game, world, out)),
+                        ("secrets", lambda: check_secrets((nes, seasons, rom), out)),
+                        ("menus", lambda: check_menus(rom, world, out))):
         if not PARTS or part in PARTS:
             wrong += check()
     game.close()

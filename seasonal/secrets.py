@@ -132,10 +132,12 @@ broken:
     ld a,c
     cp 4                        ; a bomb
     ld a,{BOMB}
+    ld e,6                      ; bits of rock
     jr z,how
     ld a,c
     cp $0C                      ; an ember
     ld a,{FIRE}
+    ld e,1                      ; dead leaves
     ret nz
 how:
     cp (hl)
@@ -144,30 +146,32 @@ how:
     ldh a,($93)
     cp (hl)
     ret nz
-    call reveal
+    call open
     ld b,1
     ret
 
 reveal:                         ; hl = the secret's first square
+    ld e,5                      ; a puff of smoke
+open:                           ; e = what is left flying about
     inc hl
     ld c,(hl)
     inc hl
     push bc
+    push de
     ld a,(hl)
     call setTile
     call roomFlags
     set 6,(hl)
+    pop de
     pop bc
     call puff
     ld a,{SOLVED}
     jp playSound
 
-puff:                           ; at square c
-    call freeInteraction
+puff:                           ; object e at square c
+    call freeInteraction        ; hl = its id
     ret nz
-    inc (hl)
-    inc l
-    ld (hl),5
+    ld (hl),e
 place:                          ; put object h on square c
     ld l,$4B
     ld a,c
@@ -312,8 +316,6 @@ saildown:
 thing:                          ; one of our objects, subid c, where Link is; hl = it
     call freeInteraction
     ret nz
-    inc (hl)
-    inc l
     ld (hl),{THING}
     inc l
     ld (hl),c
@@ -562,6 +564,9 @@ lean:
     jp nz,relax
     cp (hl)
     jp nz,relax
+    ld a,(linkDir)              ; they only give way up or down
+    rrca
+    jp c,relax
     ld a,(wPush)
     inc a
     ld (wPush),a
@@ -664,9 +669,6 @@ lying:
     ld e,l
     pop hl
     ret nz
-    ld a,1
-    ld (de),a
-    inc e
     ld a,{TREASURE}
     ld (de),a
     inc e
@@ -887,14 +889,16 @@ def secrets(world, ts):
     """(room, kind, what to act on, what appears, its tile, the ground there, statue)
     for each secret; squares as the game counts them, 16 to a row."""
     out = []
-    for r, (_, kind, (x, y), _) in entrances(world).items():
+    for r, (_, kind, _, _) in entrances(world).items():
         if kind == "open":
             continue
+        x, y = ts.reveal(r)
         at = {k: (sy << 4 | sx - DROP - 1) for sx, sy, k in world.overworld_room(r)["special"]}
         spot = y << 4 | x
+        rock = at.get("push rock")
         out.append((r, KINDS[kind], at.get(kind, spot), spot,
                     DOORS[0] if kind == "bombable wall" else STAIRS,
-                    ground(ts, r), ts.layouts[r][spot]))
+                    ts.layouts[r][rock - 16] if rock else ground(ts, r), ts.layouts[r][spot]))
     ids, columns = world.rom.read(4, 0x8CB2, 7), world.rom.read(4, 0x8CB9, 7)
     bracelet, heart = ITEMS[0x14], ITEMS[0x1A]
     for r, at, item in ((0x24, 0x40 | (columns[ids.index(0x24)] >> 4) - DROP - 1, bracelet),

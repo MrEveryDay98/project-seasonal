@@ -449,6 +449,46 @@ Code and pictures are in bank $44, tiles in $45. No memory is used. The straight
 stab are frames 0, 2, 4 and 6 of item 05: up, right, down, left.
 `tools/check_sprites.py` compares every sprite on the screen with the table in the ROM.
 
+## Zelda 1's scenery and menus (`seasonal/neslook.py`)
+
+With `look=nes` everything behind the sprites is the NES's: squares, walls, letters, frames,
+title. Only what is loaded differs; maps, squares and what they do are the same, so the
+setting can change at any time and counts from the next screen on.
+
+- **Colours** are those of `nescolors.py`, here and for the sprites.
+- **Loading.** The game has three loaders of numbered lists, for graphics (0:0602, 0:05B6) and
+  palettes (0:04E8). All three first ask `HEADERS` (0:18A6-1921, in the place of the routine
+  that drew letters, which moved to bank $7F). In the NES look it calls bank $72, which has
+  lists of its own by number: one can replace the game's or come after it. A list whose
+  original runs on into the next one must have the parts of that one too.
+- **Rooms** (`nesrooms.py`, banks $73-$76, one for 128 rooms). A record has the room's graphics,
+  its palettes and which drawing stands for which square. Seasons has one picture for a square;
+  the NES's walls need several, so a second list goes by place. Bank 4 asks when it loads the
+  table of squares (6CCF) and draws the room (6AE4) or a changed square (6B62, 6BB1, 6BC1),
+  so bombed walls, burnt trees, pushed blocks and dry lakes come out right.
+- Seasons' moving tiles are off there. So the fires in caves stand still, and water does,
+  as on the NES.
+- **Status bar, pause menu, files** (`nesmenus.py`). The game goes on drawing what changes, so
+  digits, hearts and letters keep their numbers. The NES has no small letters: texts are in
+  capitals; names keep small ones, Seasons' with thicker strokes.
+- On the status bar Seasons changes the colours of a thing whose picture has a number below
+  $86, so ours start there. An empty box clears its picture, or the last one would show
+  through colour 0 of the frame.
+- **Map** (`nesmap.py`): a screen is one tile of eight by eight dots, each the commonest colour of
+  its part of the screen, and grey until Link has been there. The levels have the NES's own
+  sheet with its squares for rooms.
+- **Title, story, credits** (`nestitle.py`, banks $7D and $7E). The title is the NES's screen
+  with empty columns, a row of the frame and the cliffs at the sides left out. The leaves are
+  sprites as on the NES. The Triforce glows, and left alone the evening turns to night, both
+  with the colours and times of the NES's program. title.py and story.py do the moving
+  for either look. "The End" is ours, for the NES has no picture for it.
+- Seasons' screen with the makers' names comes before the settings are read, and stays.
+- Work memory: only the setting itself. $CEC0-$CEC7 is used while a square is drawn, as the
+  game does.
+- `tools/check_look.py` compares every square of the overworld and the floors of the levels
+  with the NES, opens every door and secret and looks for tiles that are not the NES's, and
+  walks through the menus in both looks to find what is still Seasons'.
+
 ## Next
 
 The second quest: its levels are read (`--quest 2`) but not built, and a finished file starts

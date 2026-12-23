@@ -36,6 +36,8 @@ if their sprites are in the same place. The builder prints what it used.
 The same ROMs add their music as a choice. `--settings music=nes,sound=nes` starts a new
 cartridge with the NES music and sounds; `music` can be seasons, nes, ages or awakening,
 `sound` seasons or nes.
+`look=nes` draws everything with Zelda 1's own graphics. All of these are on the
+SETTINGS screen of the file menu as well.
 
 Other commands inspect the NES data:
 
@@ -62,6 +64,7 @@ Add `--quest 2` for the second quest.
     python tools/check_shield.py build/seasonal.gbc   # what the shield stops, and from where
     python tools/check_saves.py build/seasonal.gbc    # saved games, with the power turned off
     python tools/world_map.py path/to/nes.nes build/seasonal.gbc world.png   # the overworld with its monsters
+    python tools/check_look.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc   # the NES look
     python tools/check_sound.py path/to/nes.nes build/seasonal.gbc   # music and sounds; needs py65
     python tools/check_rooms.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc
 

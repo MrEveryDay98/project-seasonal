@@ -589,7 +589,11 @@ class Hero(Arena):
             self.place(0x70, 0x78)
             self.press("up", hold=30, wait=100)
             self.close_text()
-            self.gb.tick(450, True)
+            for _ in range(45):
+                self.gb.tick(10, True)
+                if self.here != k and self.m[0xD000]:   # before a monster pushes him back in
+                    self.gb.tick(30, True)
+                    break
             self.need(f"{name}: the Triforce leads out",
                       self.state[:2] == (4, self.levels.doors[self.level][0]))
         elif room["item"] == ending.TRIFORCE_OF_POWER:

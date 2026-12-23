@@ -10,7 +10,7 @@ sys.path.insert(0, __file__.rsplit("/", 2)[0])
 from playtest import Game  # noqa: E402
 from seasonal import options  # noqa: E402
 
-SHOTS = {"rock": (0x18, 0), "arrow": (0x1A, 0), "fireball": (0x31, 0)}
+SHOTS = {"rock": (0x18, 0), "arrow": (0x1A, 0), "fireball": (0x31, 0), "beam": (0x1B, 0)}
 FACES = "up", "right", "down", "left"
 LEVEL, HEALTH, DIRECTION, HURT = 0xC6A9, 0xC6A2, 0xD008, 0xD02B
 PART = 0xD0C0
@@ -76,11 +76,60 @@ for level in (1, 2):
             assert m[DIRECTION] == face
             for side in range(4):
                 result[face, side] = shoot(kind, side)
-        blocks = kind == "rock" or kind == "arrow" or level == 2
+        blocks = kind in ("rock", "arrow") or level == 2
         good = all(hurt == (face != side or not blocks) for (face, side), hurt in result.items())
         check(f"shield {level}, {kind}: {'stopped only from the side he faces' if blocks else 'not stopped'}", good)
         if not good:
             print({f"faces {FACES[f]}, shot from {FACES[s]}": "hurt" if h else "safe" for (f, s), h in result.items()})
+
+# --- a monster is no shot: it hurts him, shield or not ------------------------------------
+BODIES = {"Octorok": 0x09, "Goriya": 0x0A, "Leever": 0x0B, "Moblin": 0x0C, "Lynel": 0x0D, "Rope": 0x10,
+          "Gibdo": 0x12, "Ghini": 0x17, "Pols Voice": 0x23, "Tektite": 0x30, "Stalfos": 0x31,
+          "Keese": 0x32, "Zol": 0x34, "Peahat": 0x3E, "Wizzrobe": 0x40, "Gel": 0x43, "Darknut": 0x48}
+CLINGING = 0x0D
+
+
+def clear():
+    for a in range(0xD080, 0xE080, 0x100):
+        m[a:a + 0x40] = [0] * 64
+        m[a + 0x40:a + 0x80] = [0] * 64
+
+
+def walks_into(kind, face, only_blade=False):
+    """Whether a monster, or just the sword it holds, hurts him from the side he faces.
+    A Gel clings to him instead, as in Seasons."""
+    clear()
+    g.heal()
+    g.place(Y, X)
+    g.press(FACES[face], hold=2, wait=8)
+    dy, dx = ((-1, 0), (0, 1), (1, 0), (0, -1))[face]
+    m[0xD081], m[0xD08B], m[0xD08D], m[0xD080] = kind, Y + 40 * dy, X + 40 * dx, 1
+    for i in range(400):
+        if i > 60:
+            m[0xD00B], m[0xD00D] = Y, X
+            m[0xD08B], m[0xD08D], m[0xD08F] = Y + 7 * dy, X + 7 * dx, 0
+            m[0xD0A4] |= 0x80                  # solid even while it hides
+            if only_blade:
+                m[0xD0A4] &= 0x7F
+                reach = 14 + i // 4 % 12       # where its sword is depends on its step
+                m[0xD08B], m[0xD08D] = Y + reach * dy, X + reach * dx
+                m[0xD089] = (face * 8 + 16) % 32
+        else:
+            m[HURT] = 0
+        gb.tick(1, True)
+        if i > 60 and (m[HEALTH] < m[HEALTH + 1] or kind == 0x43 and m[0xD084] == CLINGING):
+            return True
+    return False
+
+
+for level in (1, 2):
+    m[LEVEL] = level
+    for name, kind in BODIES.items():
+        spared = [FACES[f] for f in range(4) if not walks_into(kind, f)]
+        check(f"shield {level}: {name}: it hurts him when it touches him {spared or ''}", not spared)
+    spared = [FACES[f] for f in range(4) if not walks_into(BODIES["Darknut"], f, only_blade=True)]
+    check(f"shield {level}: a Darknut's sword hurts him {spared or ''}", not spared)
+clear()
 
 # --- not with his hands full ------------------------------------------------------
 UP_NOW = 0xCC89
@@ -138,7 +187,7 @@ for style, called in enumerate(("swings", "stabs")):
     m[SWORD_STYLE] = style
     for level in (1, 2):
         for kind in SHOTS:
-            missed, away = [], 44 if kind == "arrow" else 32    # it is fast
+            missed, away = [], {"arrow": 44, "beam": 52}.get(kind, 32)    # it is fast
             for name in FACES:
                 g.place(Y, X)
                 g.press(name, hold=2, wait=8)
@@ -146,6 +195,8 @@ for style, called in enumerate(("swings", "stabs")):
                 when = reach(kind, away)
                 m[LEVEL] = level
                 for age in (4, 8, 12):          # how old the swing is when the shot arrives
+                    if when is not None and when < age:
+                        continue                # a beam is here before that
                     if when is None or reach(kind, away, when - age) is None:
                         missed.append((name, age))
             check(f"shield {level}: he {called}, and the {kind} hits him {missed or ''}", not missed)

@@ -251,7 +251,8 @@ def check_secrets(roms, out):
         g.go(room, *where)
         act(g, kind, square)
         g.read()
-        if g.state[0] != 4:                # Link has walked right into it
+        if g.state[:2] != (4, room):       # Link has walked right into it, or was pushed
+            g.gb.tick(150, True)           # let him arrive: the way in must not be cut short
             g.go(room, *where)
         for when in "opened", "seen again":
             screen = Screen(g.gb)

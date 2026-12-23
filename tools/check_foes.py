@@ -16,8 +16,8 @@ import sys
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
 from check_dungeons import ENEMIES, Dungeon  # noqa: E402
-from playtest import HEALTH, ITEM_B, LINK_X, LINK_Y, QUEST, SWORD_LEVEL, TEXT_ACTIVE  # noqa: E402
-from seasonal.dungeons import SPITTING, Levels  # noqa: E402
+from playtest import HEALTH, ITEM_B, LAYOUT, LINK_X, LINK_Y, QUEST, SWORD_LEVEL, TEXT_ACTIVE  # noqa: E402
+from seasonal.dungeons import LAVA, SPITTING, WATER, Levels  # noqa: E402
 from seasonal.foes import DUNGEON_KINDS, STATUE, WALLMASTER  # noqa: E402
 from seasonal.items import ARROWS, BOW, SILVER_ARROWS  # noqa: E402
 from seasonal.nesrom import NesRom  # noqa: E402
@@ -56,12 +56,15 @@ class Arena(Dungeon):
         self.m[LINK_Y], self.m[LINK_X], self.m[FACING] = y, x, facing
 
     def beside(self, a, distance):
-        """Stand in front of a monster, below it if there is room, facing it."""
+        """Stand in front of a monster, below it if there is room, facing it. Not in lava,
+        if there is any other side."""
         y, x = self.m[a + 0x0B], self.m[a + 0x0D]
-        if y + distance <= 0x98:
-            self.stand(y + distance, x, 0)
-        else:
-            self.stand(y - distance, x, 2)
+        sides = [(y + distance, x, 0), (y - distance, x, 2), (y, x + distance, 3), (y, x - distance, 1)]
+        if y + distance > 0x98:
+            sides[:2] = sides[1::-1]
+        dry = [s for s in sides if 0x18 <= s[0] <= 0x98 and 0x18 <= s[1] <= 0xD8
+               and self.m[LAYOUT + (s[0] & 0xF0 | s[1] >> 4)] not in WATER + LAVA]
+        self.stand(*(dry or sides)[0])
 
     def at(self, a):
         return self.m[a + 0x0B], self.m[a + 0x0D]

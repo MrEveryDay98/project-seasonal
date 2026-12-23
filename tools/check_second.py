@@ -100,6 +100,8 @@ def main():
     for potion in ((POTION,), (POTION, SECOND_DOSE)):
         room(0x2C, 0x2D)
         g.clear(5)
+        for a in range(0xD0C0, 0xE0C0, 0x100):    # and what they shot before
+            m[a:a + 0x40] = [0] * 0x40
         for p in potion:
             g.own(p)
         m[SWORD_LOST], m[HEALTH] = FOR_GOOD, 0

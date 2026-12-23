@@ -1,8 +1,10 @@
 """Link always carries a shield, as on the NES: it is no item for a button.
 
-It stops what comes from the side he faces while his hands are free. Everything about
-what a shield can stop is still Seasons', which only wants to be told that it is up. A
-new file has the small one; a Like Like eats the magical one and leaves the small one.
+It stops shots that come from the side he faces while his hands are free, and nothing else:
+a monster that walks into it hurts him, and so does a Darknut's sword. In Seasons both bump
+off. Which shots each shield stops is still Seasons' own table, but for a Lynel's beam, which
+the magical one stops on the NES. A new file has the small one; a Like Like eats the magical
+one and leaves the small one.
 
 While he swings his sword nothing is stopped, as on the NES: the shield is down, and the
 blade does not knock shots out of the air as it does in Seasons.
@@ -12,6 +14,8 @@ from .asm import assemble
 BANK, CODE = 0x5D, 0x4100                  # shared with the settings
 TREASURE = 1
 OWNED, LEVEL, UP = 0xC692, 0xC6A9, 0xCC89
+MODES = 0x6A90                             # and what happens then, 32 bytes a kind
+BEAM, BLADE = 0x1B, 0x1D                   # a Lynel's beam, and the sword a monster holds
 SHOTS_MEET = 0x6940                        # bank 7: what each kind of shot takes notice of, a bit each
 
 
@@ -72,7 +76,8 @@ hands:                      ; or using an item
     facing, _ = assemble(f"""
     ldh a,($AC)             ; what touches him: a monster's body, or a shot ($C0)?
     cp $C0
-    jr nz,up
+    ld a,0
+    ret nz                  ; no shield stops a body
     ld e,$D0                ; speed
     ld a,(de)
     or a
@@ -102,6 +107,12 @@ up:
     # Rocks, arrows and bones only meet Link and his shield, not what he has in his hands
     for shot in (0x18, 0x1A, 0x1C):
         gb.write(7, SHOTS_MEET + 4 * shot, b"\x0F\0\0\0", expect=b"\xFF\x11\0\0")
+    # One bit for Link himself, then one for each shield
+    meets = gb.read(7, SHOTS_MEET + 4 * BEAM, 1)[0]
+    gb.write(7, SHOTS_MEET + 4 * BEAM, bytes([meets | 4]), expect=b"\x09")
+    row = MODES + 32 * 0x66                    # what a beam does with each thing it meets
+    gb.write(7, row + 2, gb.read(7, row + 3, 1), expect=b"\0")
+    gb.write(7, SHOTS_MEET + 4 * BLADE, b"\xF1", expect=b"\xFF")
     # He looks as he does with a shield on his arm, not as if he held it out all the time
     gb.write(6, 0x45AC, b"\x18", expect=b"\x28")
     gb.write(6, 0x45E2, b"\x18\x0C", expect=b"\xFA\x81")

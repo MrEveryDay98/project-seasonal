@@ -70,15 +70,17 @@ FALSE_WALL = {(0x1F, 7, 0), (0x1F, 7, 1)}
 
 FACE_ROWS = 1                  # how tall every cliff face is, in squares
 
-# The engine's id for a cave mouth: walking up into it triggers a warp. Its upper
-# half is solid.
-DOOR, DOOR_COLLISION = 0xE8, 0x0C
+# The engine's ids for cave mouths: walking up into one triggers a warp. Its upper
+# half is solid. The first is the plain hole in the rock, in every region's table.
+DOORS, DOOR_COLLISION = (0xE8, 0xEA, 0xE9, 0xED, 0xE6, 0xE7, 0xEE, 0xEF), 0x0C
 
 # Ids the engine gives a meaning to. Water: thrown things sink and river Zoras come
 # up in it. Gravestone: a Ghini comes out when Link pushes it.
 WATER_IDS, GRAVE_ID = (0xFD, 0xFA), 0xD5
 
-OPEN_CAVES = {0x10}            # NES cave numbers that can be entered: the sword cave
+STAIRS = 0xE7                  # stairs in the ground, for secrets that open later
+FIRST_CAVE = 0x10              # NES cave numbers below this are the levels
+FALLS_FOOT = 0x0F              # the NES lets Link step in here; one hides a cave
 
 # Metatile ids by behaviour. INERT ids do nothing special in the engine, so they
 # suit anything that is only solid or only open.
@@ -113,8 +115,8 @@ class Tileset:
                      for x in range(16 * W)] for y in range(8 * ROWS)]
         self.nes = [list(row) for row in self.map]
         self.doors = {(x, y) for y in range(8 * ROWS) for x in range(16 * W)
-                      if self.map[y][x] == CAVE
-                      and self.rooms[self.room_at(x, y)]["cave"] in OPEN_CAVES}
+                      if self.map[y][x] in (CAVE, FALLS_FOOT)
+                      and self.rooms[self.room_at(x, y)]["cave"]}
         self.secret = {(r % 16 * W + x - DROP - 1, r // 16 * ROWS + y): kind
                        for r in range(0x80) for x, y, kind in self.rooms[r]["special"]}
         self._close_sides()
@@ -125,8 +127,12 @@ class Tileset:
         # One metatile table per region; tile graphics are shared by all.
         self.metatiles = [{} for _ in REGION_PALETTES]
         self.collision = [bytearray(256) for _ in REGION_PALETTES]
-        self.pools = [(list(DIGGABLE), list(INERT)) for _ in REGION_PALETTES]
+        self.pools = [(list(DIGGABLE), list(INERT), list(DOORS[1:])) for _ in REGION_PALETTES]
         self.tiles = {}            # (tile bytes) -> True, in order of first use
+        for table, collision in zip(self.metatiles, self.collision):
+            table[True, False, tuple(self.whole("main", DOORS[0]))] = DOORS[0]
+            collision[DOORS[0]] = DOOR_COLLISION
+            table[True, False, tuple(self.whole("main", STAIRS))] = STAIRS
         self.layouts = [self._room(r) for r in range(0x80)]
         self._assign_slots()
 
@@ -523,7 +529,7 @@ class Tileset:
         s, at = self.map[y][x], (x, y)
         if s in ROCK or s == CAVE and at in self.rock:
             if s == CAVE:          # solid until there is a cave behind it
-                return at in self.doors, False, self.whole("main", DOOR)
+                return at in self.doors, False, self.whole("main", DOORS[0])
             if at in self.big:
                 return False, False, self._big_tree(at)
             if at in self.bushes:
@@ -537,8 +543,7 @@ class Tileset:
                        for i in range(-2, 3) for j in range(-2, 3))
             return False, False, self.whole("main", 0xFA if deep else 0xFD)
         if s in FALLS:
-            # The NES lets you step into the foot of the falls.
-            return s == 0x0F, False, self.whole("main", 0xFF)
+            return s == FALLS_FOOT, False, self.whole("main", 0xFF)
         if s in GROUNDS:
             return True, self.ground[at] != "paving", self._ground(x, y)
         if s == SAND:
@@ -559,7 +564,7 @@ class Tileset:
             return True, False, [self.q("main", t, 0), self.q("main", t, 1),
                                  self.q("main", b, 2), self.q("main", b, 3)]
         if s in STATUES | DEAD_TREE or s == CAVE:
-            return False, False, self._structure(x, y)
+            return at in self.doors, False, self._structure(x, y)
         raise ValueError(f"no art for NES square {s:02x}")
 
     def _big_tree(self, at):
@@ -568,7 +573,7 @@ class Tileset:
     def _room(self, room):
         region, rows = self.regions[room], []
         table, collision = self.metatiles[region], self.collision[region]
-        digs, inert = self.pools[region]
+        digs, inert, doors = self.pools[region]
         for y in range(ROWS):
             row = bytearray(16)
             for x in range(W):
@@ -577,7 +582,7 @@ class Tileset:
                 if key not in table:
                     at = room % 16 * W + x, room // 16 * ROWS + y
                     door = at in self.doors
-                    pool = [DOOR] if door else digs if dig and digs else inert
+                    pool = doors if door else digs if dig and digs else inert
                     if self.at(*at) in WATERS and not walk:
                         pool = [i for i in WATER_IDS if i not in table.values()]
                     elif self.at(*at) in GRAVES:

@@ -59,8 +59,22 @@ def test_cave_room():
 
 
 def test_cave_text():
-    assert caves.game_text("ONE TWO! THREE FOUR FIVE.") == b"One two! Three\x01four five.\0"
-    assert caves.game_text("PAY AND I'LL GO.") == b"Pay and I'll go.\0"
+    assert caves.game_text("ONE TWO! THREE FOUR FIVE.") == b"One two! Three\x01four five."
+    assert caves.game_text("PAY AND I'LL GO.") == b"Pay and I'll go."
+
+
+def test_forked_cave_has_three_stairs():
+    room = caves.layout(caves.ROAD_STAIRS)
+    assert [i for i in range(176) if room[i] == caves.STAIRS] == [0x75, 0x77, 0x79]
+
+
+def test_scripts_resolve_labels():
+    script = ["top:", 0xCC, 0x71, 1, "end", "goto top", "end:", 0]
+    assert caves.script_bytes(script, 0x6000) == bytes.fromhex("cc710108 60f0 6000 00".replace(" ", ""))
+
+
+def test_money_game_outcomes_are_the_original_ones():
+    assert sorted(n if won else -n for n, won in caves.OUTCOMES) == [-40, -10, -10, -10, 20, 50]
 
 
 def test_graphics_decompression():

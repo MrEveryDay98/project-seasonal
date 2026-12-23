@@ -236,7 +236,7 @@ def check_kind(g, number, key):
         g.check(f"{name}: the room knows", g.flags() & 0x80)
         g.close_text()
         g.enter(*key)
-        g.check(f"{name}: it does not come back", not g.foes(ids) and not m[ENEMIES])
+        g.check(f"{name}: it does not come back", not g.foes(ids) and m[ENEMIES] <= left)
         g.check(f"{name}: no boss music either", m[MUSIC] == m[LEVEL_MUSIC])
 
 

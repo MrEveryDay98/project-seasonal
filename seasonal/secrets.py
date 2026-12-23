@@ -28,7 +28,8 @@ SOLVED, RUMBLE, GALE = 0x4D, 0xB8, 0x90          # sounds
 S = items.STATE
 VARS = {"wGroup": S, "wRoom": S + 1, "wCandle": items.CANDLE_USED, "wRide": S + 3,
         "wDrain": S + 4, "wPush": S + 5, "wPushTo": S + 6, "wPushed": S + 7, "wShown": S + 8,
-        "wLadder": S + 9, "wUnder": S + 10, "wUnderSolid": S + 11, "wFlight": S + 12}
+        "wLadder": S + 9, "wUnder": S + 10, "wUnderSolid": S + 11, "wFlight": S + 12,
+        "wThrough": S + 13, "wScrollMode": 0xCD00}
 
 ENGINE = {
     "wActiveGroup": 0xCC49, "wActiveRoom": 0xCC4C, "wFrame": 0xCC00, "wLinkAngle": 0xCC47,
@@ -214,6 +215,7 @@ place:                          ; put object h on square c
 frame:
     push de
     call arrive
+    call passages
     ld a,(wRide)
     or a
     jr z,afoot
@@ -259,6 +261,7 @@ wipe:
     ld (hl+),a
     dec b
     jr nz,wipe
+    ld (wThrough),a
     dec a
     ld (hl),a                   ; wLadder
     ld a,(linkY)                ; coming in from the north, by water?
@@ -409,6 +412,103 @@ dry:
     pop bc
     ld a,(hl)
     jp setTile
+
+; ---- walls that let Link through, and no one else: only while he is there. This has to come
+; before he moves, for he may arrive in the middle of one.
+passages:
+    ld a,(wScrollMode)
+    rrca
+    ret nc                      ; still on his way in
+    ld a,(wActiveGroup)
+    sub {GROUP}
+    cp 2
+    ret nc
+    rrca
+    ld b,a
+    ld a,(wActiveRoom)
+    bit 7,a
+    ret z
+    and $7F
+    or b
+    ld b,a
+    ld e,0                      ; not in any
+    ld hl,falsewalls
+seekwall:
+    ld a,(hl+)
+    cp $FF
+    jr z,through
+    cp b
+    ld a,(hl+)
+    ld c,(hl)                   ; 1: this one only lets him in
+    inc hl
+    jr nz,seekwall
+    push hl
+    ld h,$CE                    ; wRoomCollisions
+    ld l,a
+    and $F0
+    add a,8
+    ld d,a
+    ld a,(linkY)
+    call far
+    jr nc,shutwall
+    ld d,a
+    push de
+    ld a,l
+    swap a
+    and $F0
+    add a,8
+    ld d,a
+    ld a,(linkX)
+    call far
+    pop de
+    jr nc,shutwall
+    add a,d
+    bit 0,c
+    jr z,openwall
+    cp 16                       ; clear of it: there is no way back
+    jr nc,shutwall
+    ld d,a
+    ld a,(wThrough)
+    or a
+    ld a,d
+    jr z,openwall               ; he has just come in
+    ld a,(hl)
+    or a
+    jr nz,nextwall
+openwall:
+    ld (hl),0
+    bit 0,c
+    jr nz,nextwall
+    cp 12
+    jr nc,nextwall
+    inc e
+    jr nextwall
+shutwall:
+    ld (hl),$0F
+nextwall:
+    pop hl
+    jr seekwall
+far:                            ; a = how far it is from d, and carry if that is less than 28
+    sub d
+    jr nc,ahead_of
+    cpl
+    inc a
+ahead_of:
+    cp 28
+    ret
+through:                        ; the tune when he goes in, not when he comes out of one
+    dec e
+    ld a,1
+    jr nz,outside
+    ld a,(wThrough)
+    dec a
+    ret nz
+    ld a,{SOLVED}
+    call playSound
+    ld a,2
+outside:
+    ld (wThrough),a
+    ret
 
 ; ---- the stepladder
 ladder:
@@ -882,6 +982,7 @@ plank:
 # NES addresses, the same in both revisions we accept: rooms where the ladder works
 # outdoors, and the ways through the two mazes.
 LADDER_ROOMS = (7, 0xF20D, 6)
+WIND_FROM = 1, 0xA010               # the rooms west of where the whirlwind stops, by level
 MAZE_STEPS = (1, 0xAD97, 8)
 FOREST, MOUNTAIN = 0x61, 0x1B
 DOCKS = (0x55, 0x80), (0x3F, 0x60)  # NES rooms and columns
@@ -890,11 +991,14 @@ COAST, COAST_HEART = 0x5F, (11, 5)  # a heart container beyond the reach of Link
 
 
 def install(gb, world, ts):
+    from . import dungeons                  # which needs this module
     records = [bytes(r) for r in secrets(world, ts)]
     tables = {
         "secrets": b"".join(records) + b"\xFF",
         "docks": b"".join(bytes([r, x - 16 * (DROP + 1) + 8]) for r, x in DOCKS) + b"\xFF",
         "narrows": bytes(world.rom.read(*LADDER_ROOMS)) + b"\xFF",
+        "falsewalls": b"".join(bytes([group - GROUP << 7 | room & 0x7F, at, in_only])
+                               for group, room, at, in_only in dungeons.passages(world)) + b"\xFF",
         "landings": b"".join(bytes(landing(world, ts, n)) for n in range(1, 9))}
     source = SOURCE.format(DOCK_ROW=DOCK_ROW)
     names = {**VARS, **ENGINE, **dict.fromkeys(tables, 0)}
@@ -940,8 +1044,10 @@ def ground(ts, room):
 
 
 def landing(world, ts, level):
-    """Where the whirlwind puts Link down: by the mouth of the level, not in it."""
-    r, (x, y) = next((r, e[3]) for r, e in entrances(world).items() if e[0] == level)
+    """Where the whirlwind puts Link down: by the mouth of the level, not in it. In the second
+    quest most levels have moved, but as on the NES the wind still goes where they were."""
+    r, mouths = world.rom.read(*WIND_FROM, 8)[level - 1] + 1, entrances(world)
+    x, y = mouths[r][3] if r in mouths and mouths[r][0] == level else (W // 2, ROWS // 2)
     solid = ts.collision[ts.regions[r]]
     free = [(abs(sx - x) + abs(sy - y - 1), sy, sx) for sy in range(1, ROWS - 1)
             for sx in range(1, W - 1) if not solid[ts.layouts[r][sy * 16 + sx]]

@@ -45,7 +45,6 @@ OWN_TILES = 0x43, 0x5E00                  # Level 1's metatiles, after the outdo
 LAVA_LOOK = 0x41                          # the tileset whose lava is red
 MOAT = {1: WATER, 2: WATER, 3: WATER, 4: WATER, 5: LAVA, 6: LAVA, 7: WATER, 8: WATER, 9: LAVA}
 STAIRS, HIDDEN_STAIRS, PUSH_BLOCK, FIRE, TORCH = 0x45, 0x43, 0x1C, 0x09, 0x08
-SOLID = 0x0F                              # what a wall is in the table of collisions
 CRACKED, LOCKED, SHUTTER, WALL_TORCH = 0x30, 0x70, 0x78, 0xBC
 SQUARES = {0x24: FLOOR, 0x68: FLOOR, 0x74: FLOOR, 0x70: STAIRS, 0x94: STATUE, 0xB4: STATUE,
            0xB0: BLOCK}
@@ -231,10 +230,13 @@ class Levels:
 
     def doors_of(self, key):
         """The kind of door on each side. The way past someone who wants something is
-        a shutter that he opens, since our rooms do not hold Link back below him."""
+        a shutter that he opens, since our rooms do not hold Link back below him; if that
+        way was locked too, it is not any more, from either side."""
         doors = dict(self.rooms[key]["doors"])
         if 0x36 in self.rooms[key]["monsters"]:
             doors["N"] = "shutter"
+        if doors["S"] in LOCKS and 0x36 in self.rooms.get((key[0], key[1] + 16), {}).get("monsters", ()):
+            doors["S"] = "open"
         return doors
 
     def item_at(self, key):
@@ -276,6 +278,21 @@ def install(gb, world, ts):
 
 
 NO_THINGS = 0x4EDE                    # the list of Level 0's things, which is empty
+
+
+def passages(world):
+    """(group, room, square, whether it only lets Link in) of every false wall, and of every
+    plain wall with a way through from its other side. The code for them is in secrets.py."""
+    levels, out = Levels(world), []
+    for (group, r), room in levels.rooms.items():
+        for side, (step, back) in dict(N=(-16, "S"), S=(16, "N"), W=(-1, "E"), E=(1, "W")).items():
+            x, y = DOOR_AT[side]
+            other = levels.rooms.get((group, r + step))
+            if room["doors"][side] == FALSE_WALL:
+                out.append((group, r, y << 4 | x, False))
+            elif room["doors"][side] == "wall" and other and other["doors"][back] != "wall":
+                out.append((group, r, y << 4 | x, True))
+    return out
 
 
 def monsters(world):
@@ -601,10 +618,6 @@ def _room_objects(levels, key, keeper):
             if levels.doors_of(key)[side] == "shutter":
                 x, y = DOOR_AT[side]
                 out += interaction(DOOR, 4 + n, y << 4 | x, 0)
-    for side in SIDES:
-        if room["doors"][side] == FALSE_WALL:
-            x, y = DOOR_AT[side]
-            out += interaction(KEEPER, PASSAGE_WAY, y * 16 + 8, x * 16 + 8)
     if trigger == BLOCK_STAIRS:
         if at["own stairs"]:
             x, y = at["stairs"][0]
@@ -675,7 +688,7 @@ HINT, BOMBS, HUNGRY, GATE, LIFE = range(5)
 OLD_MAN, MOBLIN = (0x99, 0), (0x96, 0)
 PERSON_AT = 0x48, 0x78
 CARRIED = 0x20                                   # with an item's number: the first monster has it
-WHEN_CLEAR, PERSON, EXIT, DARK, PASSAGE_WAY, UNCOVER = 0x40, 0x80, 0x7F, 0x7E, 0x7D, 0x7C      # subids; the rest are items
+WHEN_CLEAR, PERSON, EXIT, DARK, UNCOVER = 0x40, 0x80, 0x7F, 0x7E, 0x7C      # subids; the rest are items
 FIFTY, HUNDRED = 0x0B, 0x0C                      # the game's numbers for that many Rupees
 
 CODE = f"""
@@ -690,8 +703,6 @@ main:                       ; d = this object
     jp z,exit
     cp ${DARK:x}
     jp z,dark
-    cp {PASSAGE_WAY}
-    jp z,passage
     cp {UNCOVER}
     jp z,uncover
     cp {ending.POWER}
@@ -842,66 +853,6 @@ drop:
     jp $3AD9
 carriers:
     db {",".join(str(foes.DUNGEON_KINDS[n].id) for n in CARRIERS)},0
-
-passage:                    ; a wall that lets Link through, but no one else: only while he is there
-    ld h,d
-    ld l,$4B
-    ld a,(hl)
-    ld b,a
-    and $F0
-    ld c,a
-    ld l,$4D
-    ld a,(hl)
-    ld e,a
-    swap a
-    and $0F
-    or c
-    ld c,a
-    ld a,($D00B)
-    sub b
-    jr nc,pa_1
-    cpl
-    inc a
-pa_1:
-    ld b,a
-    ld a,($D00D)
-    sub e
-    jr nc,pa_2
-    cpl
-    inc a
-pa_2:                       ; a and b = how far he is
-    ld h,$CE                ; wRoomCollisions
-    ld l,c
-    cp 28
-    jr nc,pa_shut
-    ld c,a
-    ld a,b
-    cp 28
-    jr nc,pa_shut
-    ld (hl),0
-    add a,c                 ; well inside it?
-    cp 12
-    ld e,$44
-    ld a,(de)
-    jr c,pa_in
-    or a
-    ret nz
-    ld a,1                  ; seen outside it
-    ld (de),a
-    ret
-pa_in:
-    cp 1
-    ret nz
-    inc a
-    ld (de),a
-    ld a,$4D                ; the tune for a secret
-    jp $0C74
-pa_shut:
-    ld (hl),{SOLID}
-    ld e,$44
-    ld a,1
-    ld (de),a
-    ret
 
 uncover:                    ; stairs under a pushed block, see room_layout
     call $268F              ; returnIfScrollMode01Unset

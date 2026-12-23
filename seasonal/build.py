@@ -163,6 +163,8 @@ def _blank_group(gb, regions):
     gb.write(4, 0x6161, b"\0")                                 # room tile changers
     gb.write(4, 0x6770, b"\0")                                 # graphics changers
     gb.write(6, 0x75B8, b"\0")                                 # signs
+    for at in 0x4FAF, 0x5098:                                  # treasure chests, both groups:
+        gb.write(0x15, at, b"\xFF")                            # they show once an item is taken
 
 
 def _new_game(gb):

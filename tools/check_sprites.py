@@ -128,6 +128,10 @@ def rows():
             row = {pictures.BLUE, pictures.RED} if s.look & pictures.OWN else {s.look & 7}
             row = {pictures.BLUE, pictures.RED} if p.mode == pictures.BLINK else set(range(4)) if p.mode else row
             out[bool(s.look & pictures.EXTRA), s.tile & 0xFE] |= row | ({4, 5} if 0 in row else set())
+    if QUEST == 2:
+        for p in plain([pictures.rope()]):         # they flash
+            for s in p.sprites:
+                out[False, s.tile & 0xFE] |= set(range(4))
     return out
 
 

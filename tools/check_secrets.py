@@ -24,6 +24,7 @@ FLAGS, REFRESH, BOMB_COUNT = 0xC900, 0xCBEA, 0xC6AA
 CANDLE_LEVEL, SWORD_LEVEL, ESSENCES, HURT, KNOCKED = 0xC6AE, 0xC6AC, 0xC6BB, 0xD025, 0xD02D
 STEPS = {"up": (16, 0), "down": (-16, 0), "left": (0, 16), "right": (0, -16)}   # where from
 STATUES = (0x1C, 0x34, 0x3D, 0x4E, 0x24)
+LADDER = 0x0D
 FIELD = 0x77                       # a wide open screen
 
 
@@ -112,6 +113,13 @@ class Player(Caves):
                     if self.state[2:] == (b, a):
                         break
                 return button
+        for button, (dy, dx) in STEPS.items():     # over a river, as in the second quest
+            b, a = y + 2 * dy, x + 2 * dx
+            if button not in but and 16 < b < 0xA0 and 8 < a < 0xE8 and not self.solid(b, a) \
+                    and self.has(ITEMS[LADDER].treasure) and self.tile(square + (dy + dx // 16)) in WATER_IDS:
+                self.place(b, a)
+                self.hold(button, 28)
+                return button
         raise ValueError(f"no way to square {square:02x}")
 
     def items_flying(self, kind):
@@ -146,12 +154,12 @@ KIND_NAMES = {v: k for k, v in secrets.KINDS.items()}
 
 
 def opening(roms, part, parts):
-    """Every secret of the first quest."""
+    """Every secret of the quest."""
     g = Player(roms)
-    g.give(0x00, 0x05, 0x07, 0x14)
+    g.give(0x00, 0x05, 0x07, LADDER, 0x14)
     every = [s for s in secrets.secrets(g.world, g.ts) if s[1] != secrets.LYING]
     if part == 0:
-        g.check(f"{len(every)} secrets", len(every) == 48)
+        g.check(f"{len(every)} secrets", len(every) == {1: 48, 2: 57}[QUEST])
     for room, kind, square, spot, tile, *_ in every[part::parts]:
         what = f"room {room:02x}: {KIND_NAMES[kind]}"
         y, x = (0x88, 0x38) if kind == secrets.TUNE else (0x58, 0x78)
@@ -169,7 +177,7 @@ def opening(roms, part, parts):
         g.hold(g.beside(spot), 24)
         g.gb.tick(120, True)
         inside = (g.state[:2] == (caves.GROUP, room) if cave >= FIRST_CAVE
-                  else g.state[0] != 4)                # a level
+                  else g.state[1] >= 0x80)             # a level
         g.read()
         ok = shut and opened and stays and inside and not wet
         g.check(what + ("" if ok else f" (shut {shut}, opened {opened}, stays {stays}, "
@@ -178,7 +186,7 @@ def opening(roms, part, parts):
 
 
 def idle(roms):
-    """What must not open: squares of the second quest, and secrets without the item."""
+    """What must not open: squares of the other quest, and secrets without the item."""
     g = Player(roms)
     g.give(0x00, 0x07)
     for room in range(0x80):
@@ -192,7 +200,7 @@ def idle(roms):
                         act(g, secrets.KINDS[kind], square)
                     except ValueError:
                         continue                    # out of reach
-                    g.check(f"room {room:02x}: {kind} of the second quest stays shut",
+                    g.check(f"room {room:02x}: {kind} of the other quest stays shut",
                             g.tile(square) == before)
     g.go(0x23)
     act(g, secrets.ROCK, next(s[2] for s in secrets.secrets(g.world, g.ts) if s[0] == 0x23))
@@ -282,7 +290,10 @@ def wind(roms):
     g = Player(roms)
     m = g.gb.memory
     g.give(0x05)
-    where = {e[0]: r for r, e in g.entrances.items() if e[0] < FIRST_CAVE}
+    where = {n: secrets.landing(g.world, g.ts, n)[0] for n in range(1, 9)}
+    if QUEST == 1:
+        g.check("the wind goes where the levels are", all(g.entrances[r][0] == n for n, r in where.items()))
+    ponds = [s[0] for s in secrets.secrets(g.world, g.ts) if s[1] == secrets.TUNE]
     g.go(FIELD)
     g.use(0x05)
     g.run(400)
@@ -294,7 +305,7 @@ def wind(roms):
         if level == 2:
             g.go(FIELD)
             g.press(button, hold=2, wait=4)
-        if g.state[1] == where[7]:         # here the tune first empties the pond
+        if g.state[1] in ponds and not m[FLAGS + g.state[1]] & secrets.OPENED:     # first it empties
             g.use(0x05)
             g.run(420)
         g.use(0x05)

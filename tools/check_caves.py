@@ -85,8 +85,9 @@ class Caves(Game):
         self.read()
 
     def first_door(self):
-        """Go to the first locked door of Level 1."""
-        for i, v in enumerate((0x84, 0xF3, 0, 0x57, 3)):
+        """Go to a locked door of one of the first levels."""
+        self.lock = {1: 0xF3, 2: 0xEF}[QUEST]
+        for i, v in enumerate((0x84, self.lock, 0, 0x57, 3)):
             self.gb.memory[0xCC63 + i] = v
         self.gb.tick(150, True)
         self.read()
@@ -97,7 +98,7 @@ class Caves(Game):
         self.place(0x18, 0x78)
         self.press("up", hold=80, wait=80)
         self.read()
-        return self.state[1] == 0xE3
+        return self.state[1] == self.lock - 0x10
 
     def taken(self):
         return bool(self.gb.memory[FLAGS + self.state[1]] & caves.ITEM_FLAG)

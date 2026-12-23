@@ -247,7 +247,7 @@ def check_secrets(roms, out):
     every = [s for s in secrets.secrets(g.world, g.ts) if s[1] != secrets.LYING]
     for i, (room, kind, square, spot, tile, *_) in enumerate(every):
         where = (0x88, 0x38) if kind == secrets.TUNE else (0x58, 0x78)
-        g.give(0x00, 0x05, 0x07, 0x14)
+        g.give(0x00, 0x05, 0x07, 0x0D, 0x14)
         g.go(room, *where)
         act(g, kind, square)
         g.read()

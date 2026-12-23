@@ -18,7 +18,7 @@ MONSTERS, MONSTERS_AT = 0x0C, 0x7F10     # their bank, and room there
 
 CREATURES = f"""
 touched:                    ; by a Bubble
-    ld e,$42
+    ld e,$82
     ld a,(de)
     or a
     ld hl,{SWORD_LOST}
@@ -39,13 +39,13 @@ given:
 
 born:                       ; a Bubble: a = its speed
     call set_speed
-    ld e,$42
+    ld e,$82
     ld a,(de)
     or a
     call nz,dye
     jp $1E27                ; objectSetVisible82
 moved:
-    ld e,$42
+    ld e,$82
     ld a,(de)
     or a
     call z,flash

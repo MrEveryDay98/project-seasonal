@@ -26,7 +26,6 @@ NEAR = dict(N=(0x1C, 0x78), E=(0x58, 0xD8), S=(0x90, 0x78), W=(0x58, 0x18))
 ENEMIES, BOOMERANG = 0xCC30, 0x21
 INVINCIBLE, KNOCKED = 0xD02B, 0xD02D     # how long yet
 SOLID = {0xB0, 0x94, 0xB4, 0xF4}           # first tile of blocks, statues and water
-OPTION = 0xCBA5                           # which answer is marked
 FRAME = 0xCC00                            # counts the frames of the game
 OWNED, KEYS, RUPEES, MAX_BOMBS, CANDLE_LEVEL, PIECES = 0xC692, 0xC66E, 0xC6A5, 0xC6AB, 0xC6AE, 0xC6BB
 DARKNESS = 0xC4AE                         # how far the picture is faded
@@ -49,14 +48,16 @@ class Dungeon(Game):
     def enter(self, group, room):
         """Appear in a room, away from its stairs and from anyone who talks."""
         self.heal()
-        position = 0x57
-        if (key := (group, room)) in self.levels.layouts and key in self.levels.rooms:
-            grid = self.levels.layouts[key]
-            position = min((p for p in range(0x11, 0x9E) if p & 15 in range(1, 14) and grid[p] == 0xA0),
-                           key=lambda p: abs((p >> 4) - 8) + abs((p & 15) - 7))
-        for i, v in enumerate((0x80 | group, room, 0, position, 3)):
+        for i, v in enumerate((0x80 | group, room, 0, self.clear_spot(group, room), 3)):
             self.gb.memory[0xCC63 + i] = v
         self.gb.tick(110, True)
+
+    def clear_spot(self, group, room):
+        if (key := (group, room)) not in self.levels.layouts or key not in self.levels.rooms:
+            return 0x57
+        grid = self.levels.layouts[key]
+        return min((p for p in range(0x11, 0x9E) if p & 15 in range(1, 14) and grid[p] == 0xA0),
+                   key=lambda p: abs((p >> 4) - 8) + abs((p & 15) - 7))
 
     def clear(self, wait=80):
         """Take the monsters away and let the room notice."""
@@ -182,6 +183,9 @@ def check_room(g, key):
     g.close_text()
     if room["item"] in ITEMS and room["item"] not in (NOTHING, TRIFORCE):
         g.check(f"{name}: item {room['item']:02x}", g.take_item(key) or g.take_item(key))
+        g.enter(*key)
+        g.check(f"{name}: no chest of the other game when Link is back",
+                0xF0 not in m[0xCF00:0xCFA0])
     if "block" in levels.places[key]:
         check_block(g, key, name)
     check_ditch(g, key, name)
@@ -444,10 +448,8 @@ def check_specials(args):
             m[INVINCIBLE] = 127
             g.place(0x58, 0x78)
             g.press("up", hold=6, wait=6)
-            for _ in range(8):
-                if m[OPTION] != 0xFF:
-                    break
-                g.press("a", wait=60)
+            for _ in range(3):             # the demand, the prices, the answers
+                g.press("a", wait=120)
             for button in keys:
                 g.press(button, wait=12)
             g.gb.tick(150, True)

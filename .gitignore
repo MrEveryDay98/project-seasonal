@@ -1,0 +1,9 @@
+# Never commit ROMs or anything extracted from them.
+*.nes
+*.gbc
+*.gb
+*.zip
+/build/
+/roms/
+__pycache__/
+.pytest_cache/

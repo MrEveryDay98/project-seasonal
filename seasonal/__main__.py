@@ -1,0 +1,61 @@
+import argparse
+import json
+import os
+import sys
+
+from . import render, width
+from .nesrom import NesRom, RomError
+from .world import COLS, World
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="python -m seasonal")
+    ap.add_argument("command", choices=["extract", "render", "width"])
+    ap.add_argument("nes_rom")
+    ap.add_argument("--quest", type=int, choices=[1, 2], default=1)
+    ap.add_argument("--out", default="build")
+    args = ap.parse_args()
+    try:
+        rom = NesRom.load(args.nes_rom)
+    except (OSError, RomError) as e:
+        sys.exit(f"error: {e}")
+    print(f"NES ROM: {rom.revision}")
+    world = World(rom, args.quest)
+    os.makedirs(args.out, exist_ok=True)
+    base = os.path.join(args.out, f"q{args.quest}")
+
+    if args.command == "extract":
+        data = dict(quest=args.quest,
+                    overworld=[world.overworld_room(r) for r in range(0x80)],
+                    caves=[world.cave_layout(n) for n in range(3)],
+                    dungeons={n: dict(number=world.level_number(n), start=world.levels[n][0x2F], triforce=world.levels[n][0x30],
+                                      boss=world.levels[n][0x3E],
+                                      rooms=[world.dungeon_room(n, r) for r in world.dungeon_rooms(n)])
+                              for n in range(1, 10)})
+        with open(base + "_world.json", "w") as f:
+            json.dump(data, f)
+        print(f"wrote {base}_world.json: 128 overworld rooms, dungeon rooms "
+              + ", ".join(f"L{d['number']}={len(d['rooms'])}" for d in data["dungeons"].values()))
+    elif args.command == "render":
+        render.render_overworld(world, base + "_overworld.png")
+        render.render_overworld(world, base + "_overworld_15wide.png", drop=0)
+        for n in range(1, 10):
+            render.render_dungeon(world, n, f"{base}_level{world.level_number(n)}.png")
+        print(f"wrote maps to {args.out}/")
+    else:
+        for drop in (0, COLS - 1):
+            r = width.analyse(world, drop)
+            with open(f"{base}_width_drop{drop}.json", "w") as f:
+                json.dump(r, f, indent=1)
+            print(f"\ndrop column {drop}:")
+            print("  side crossings fully closed:", [hex(x["room"]) for x in r["lost"] if x["closed"]])
+            print("  side crossings newly opened:", [hex(x["room"]) for x in r["gained"] if x["opened"]])
+            print("  side crossings changed in part:",
+                  len({x["room"] for x in r["lost"] if not x["closed"]}
+                      | {x["room"] for x in r["gained"] if not x["opened"]}))
+            print("  rooms split into separate areas:", [hex(x) for x in r["split"]])
+            print("  hidden squares lost:", [(hex(x["room"]), x["what"]) for x in r["special"]])
+            print("  entrances lost:", [hex(x["room"]) for x in r["entrance"]])
+
+
+main()

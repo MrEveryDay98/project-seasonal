@@ -1,0 +1,252 @@
+"""Enter and leave every overworld cave in the running game, and try one cave of
+each kind: buy, take, pay, gamble.
+
+    python tools/check_caves.py NES_ROM build/seasonal.gbc doors|wares [shots.png]
+
+`doors` walks into every cave. Those behind secrets are opened by hand, by putting
+a door where the secret is. `wares` tries what is inside them.
+"""
+import os
+import sys
+
+sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
+from playtest import COLLISION, HEALTH, LAYOUT, SWORD_LEVEL, TEXT_ACTIVE, Game  # noqa: E402
+from seasonal import caves  # noqa: E402
+from seasonal.items import ITEMS  # noqa: E402
+from seasonal.nesrom import NesRom  # noqa: E402
+from seasonal.tileset import DOORS, FIRST_CAVE  # noqa: E402
+from seasonal.world import World  # noqa: E402
+
+RUPEES, TREASURES, FLAGS = 0xC6A5, 0xC692, 0xCA00
+
+
+class Caves(Game):
+    def warp_in(self, room):
+        """Fade to a cave, as if from outside, and hear its owner out."""
+        for i, v in enumerate((0x80 | 5, room, 0, 0x97, 3)):
+            self.gb.memory[0xCC63 + i] = v
+        self.gb.tick(230, True)
+        return self.read()
+
+    def read(self):
+        """Page through text boxes until none follows; False if there was none."""
+        there = False
+        for _ in range(15):
+            if not self.gb.memory[TEXT_ACTIVE]:
+                self.gb.tick(50, True)
+                if not self.gb.memory[TEXT_ACTIVE]:
+                    break
+            there = True
+            self.gb.tick(40, True)
+            self.press("a", wait=20)
+        return there
+
+    @property
+    def rupees(self):
+        m = self.gb.memory
+        return int(f"{m[RUPEES + 1]:02x}{m[RUPEES]:02x}")
+
+    @rupees.setter
+    def rupees(self, n):
+        self.gb.memory[RUPEES], self.gb.memory[RUPEES + 1] = int(str(n % 100), 16), n // 100
+        self.gb.tick(90, True)
+
+    def has(self, treasure):
+        return bool(self.gb.memory[TREASURES + treasure // 8] >> treasure % 8 & 1)
+
+    def taken(self):
+        return bool(self.gb.memory[FLAGS + self.state[1]] & caves.ITEM_FLAG)
+
+    def people(self):
+        """Ids of the cave's people and wares."""
+        m = self.gb.memory
+        ids = {caves.WARE, *caves.PEOPLE.values(), caves.OLD_MAN}
+        return [m[a + 1] for a in range(0xD040, 0xE040, 0x100) if m[a] and m[a + 1] in ids]
+
+    def ask(self, x, yes=True):
+        """Press A at a ware and answer. The price is what Link's purse lost."""
+        before = self.rupees
+        self.place(0x86, x)
+        self.press("up", hold=10, wait=4)
+        self.press("a", wait=110)
+        self.press("a", wait=130)           # on to the choices
+        self.shot()
+        if not yes:
+            self.press("right", wait=10)
+        self.press("a", wait=60)
+        self.read()
+        self.gb.tick(60, True)
+        return before - self.rupees
+
+    def touch(self, x):
+        self.place(0x90, x)
+        self.press("up", hold=20, wait=50)
+        self.shot()
+        self.read()
+        self.gb.tick(60, True)
+
+    def peace(self):
+        """Take every monster off the screen."""
+        for a in range(0xD080, 0xE080, 0x100):
+            self.gb.memory[a:a + 0x40] = [0] * 0x40
+        self.heal()
+
+    def walk_out(self):
+        self.place(0x90, 0x78)
+        self.press("down", hold=60, wait=70)
+        for _ in range(11):
+            self.peace()
+            self.gb.tick(10, True)
+
+
+def doors(g, world, check):
+    m = g.gb.memory
+    letter = ITEMS[0x15].treasure           # or the witch keeps quiet
+    m[TREASURES + letter // 8] |= 1 << letter % 8
+    for r, (cave, kind, (x, y), (ex, ey)) in caves.entrances(world).items():
+        if cave < FIRST_CAVE:
+            continue
+        g.warp(r, (ey + (kind == "bombable wall")) << 4, ex << 4)
+        g.peace()
+        at = y * 16 + x
+        shut = m[LAYOUT + at] not in DOORS
+        if shut != (kind != "open"):
+            check(f"room {r:02x}: {kind} is {'shut' if shut else 'open'}", False)
+        if kind == "open":
+            g.place((y + 1) * 16 + 8, x * 16 + 8)
+            g.press("up", hold=30, wait=190)
+        else:
+            m[LAYOUT + at], m[COLLISION + at] = DOORS[0], 0
+            g.place(y * 16 + 8, x * 16 + 8)
+            g.gb.tick(190, True)
+        inside = g.state[:2] == (5, r)
+        spoke = g.read()
+        g.walk_out()
+        back = g.state == (4, r, ey * 16 + 8, ex * 16 + 8)
+        check(f"room {r:02x}, cave {cave:02x}, {kind}: in {inside}, spoke {spoke}, back {back}",
+              inside and spoke and back)
+    roads = world.roads()
+    spots = {r: e[3] for r, e in caves.entrances(world).items()}
+    for i, r in enumerate(roads):
+        for k, (x, y) in enumerate(caves.ROAD_STAIRS):
+            g.warp_in(r)
+            g.place(y * 16 + 24, x * 16 + 8)
+            g.press("up", hold=30, wait=100)
+            g.peace()
+            g.gb.tick(60, True)
+            to = roads[(i + k + 1) % 4]
+            ex, ey = spots[to]
+            check(f"road {k + 1} from {r:02x} comes out in {to:02x} (got {g.state[1]:02x})",
+                  g.state == (4, to, ey * 16 + 8, ex * 16 + 8))
+
+
+def wares(g, world, check):
+    m = g.gb.memory
+    where = {}
+    for r, e in caves.entrances(world).items():
+        where.setdefault(e[0], []).append(r)
+    left, middle, right = 0x58, 0x78, 0x98
+    shield, bombs, arrows, letter, potion = (ITEMS[i].treasure for i in (0x1C, 0, 8, 0x15, 0x1F))
+
+    g.warp_in(where[0x1D][0])
+    check("poor: no sale", g.ask(left - 4) == 0 and not g.has(shield))
+    g.rupees = 400
+    check("no thanks: no sale", g.ask(middle, yes=False) == 0 and not g.has(bombs))
+    check("a shield for 130", g.ask(left - 4) == 130 and g.has(shield))
+    check("only one shield", g.ask(left - 4) == 0)
+    check("bombs for 20, twice", g.ask(middle) + g.ask(middle) == 40 and g.has(bombs))
+    check("arrows for 80", g.ask(right) == 80 and g.has(arrows))
+    digits = [m[0x99A0 + i] for i in range(20)]
+    g.press("start", wait=90)
+    g.press("start", wait=90)
+    g.shot()
+    check("prices survive the menu", digits == [m[0x99A0 + i] for i in range(20)]
+          and any(0x30 <= d < 0x3A for d in digits))
+    for cave in (0x1E, 0x1F, 0x20):
+        for slot, (item, price) in enumerate(world.cave_wares(cave)):
+            if item is None or item in (caves.KEY, 0x1C):
+                continue
+            g.warp_in(where[cave][0])
+            g.rupees = 300
+            m[HEALTH] = 4
+            want = 0 if item == 0x04 and cave == 0x20 else price     # bait: one is enough
+            x = (left, middle, right)[slot] + (4 if price > 99 else 0)
+            paid = g.ask(x)
+            check(f"cave {cave:02x} sells item {item:02x} for {want} (got {paid})", paid == want)
+            if item == caves.HEART:
+                check("it fills one heart", m[HEALTH] == 8)
+
+    g.warp_in(where[0x1A][0])
+    check("without the letter the witch has nothing to sell", len(g.people()) == 1)
+    g.warp_in(where[0x18][0])
+    g.touch(middle)
+    check("the letter", g.has(letter) and g.taken() and not g.people())
+    g.warp_in(where[0x1A][0])
+    g.rupees = 200
+    check("a potion for 40", g.ask(left) == 40 and g.has(potion))
+
+    for cave, amount in (0x21, 30), (0x22, 100), (0x23, 10):
+        g.warp_in(where[cave][0])
+        g.rupees = 0
+        g.touch(middle)
+        g.gb.tick(120, True)
+        check(f"a gift of {amount}", g.rupees == amount and g.taken())
+    g.warp_in(where[0x17][0])
+    check("the door costs 20 (100 to 200 less 20)", g.taken() and g.rupees == 0)
+    g.rupees = 100
+    g.warp_in(where[0x17][1])
+    check("another door: 20 rupees", g.rupees == 80 and g.taken())
+    g.warp_in(where[0x17][1])
+    check("he only asks once", g.rupees == 80 and not g.people())
+
+    g.warp_in(where[0x11][0])
+    most = m[HEALTH + 1]
+    g.touch(right)
+    check("take a heart container, lose the potion", m[HEALTH + 1] == most + 4 and not g.people())
+    for cave, need, level in (0x12, 5, 2), (0x13, 12, 3):
+        m[HEALTH + 1] = need * 4 - 4
+        g.warp_in(where[cave][0])
+        g.touch(middle)
+        check(f"a sword is refused below {need} hearts", m[SWORD_LEVEL] < level and not g.taken())
+        m[HEALTH + 1] = need * 4
+        g.warp_in(where[cave][0])
+        g.touch(middle)
+        check(f"and given at {need}", m[SWORD_LEVEL] == level and g.taken())
+
+    for cave in (0x1B, 0x1C):
+        for slot, (_, price) in enumerate(world.cave_wares(cave)):
+            g.warp_in(where[cave][0])
+            g.rupees = 100
+            check(f"advice for {price}", g.ask((left, middle, right)[slot]) == price
+                  and len(g.people()) == 1)
+    seen = set()
+    for n in range(8):
+        g.warp_in(where[0x16][n % len(where[0x16])])
+        g.rupees = 100
+        g.gb.tick(n * 7 + 1, True)
+        seen.add(-g.ask((left, middle, right)[n % 3]))
+        if len(g.people()) != 1:
+            check("one pick a visit", False)
+    check(f"money game results {sorted(seen)}", len(seen) > 1 and seen <= {-10, -40, 20, 50})
+
+
+def main():
+    world = World(NesRom.load(sys.argv[1]))
+    g = Caves(sys.argv[2])
+    failures = 0
+
+    def check(what, ok):
+        nonlocal failures
+        failures += not ok
+        print(("ok    " if ok else "FAIL  ") + what, flush=True)
+
+    g.new_game()
+    {"doors": doors, "wares": wares}[sys.argv[3]](g, world, check)
+    if len(sys.argv) > 4:
+        g.save_shots(sys.argv[4])
+    g.close()
+    sys.exit(bool(failures))
+
+
+if __name__ == "__main__":
+    main()

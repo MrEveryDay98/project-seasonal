@@ -62,6 +62,11 @@ INERT = (list(range(0x30, 0x4D)) + [0x50, 0x51, 0x52, 0x53, 0x55, 0x56, 0x57]
          + list(range(0xB0, 0xBF)) + [0x00, 0x02, 0x03, 0x1F, 0x21, 0x22, 0x23, 0x24])
 
 
+def scatter(*key):
+    """A repeatable random-looking byte for a map position."""
+    return hashlib.md5(bytes(key)).digest()[0]
+
+
 class Tileset:
     def __init__(self, world, gb):
         self.world = world
@@ -146,17 +151,20 @@ class Tileset:
         self.inner = {(x, y) for x, y in self.top
                       if self.regions[self.room_at(x, y)] != GRAVEYARD and all((x + i, y + j) in self.top or not (0 <= x + i < w and 0 <= y + j < h)
                          for i in (-1, 0, 1) for j in (-1, 0, 1))}
-        self._plant({p for p in self.inner if self._wooded(*p)})
+        # Forest plateaus: a few big trees, some bushes, and flowery grass.
+        woods = {p for p in self.inner if self._wooded(*p)}
+        self._plant(woods, lambda x, y: scatter(x, y, 1) % 5 < 2)
+        self.bushes = {p for p in woods if p not in self.big and scatter(*p, 2) % 6 == 0}
         self.ground = {}
         for y in range(h):
             for x in range(w):
                 self.ground[x, y] = self._ground_kind(x, y)
 
-    def _plant(self, spots):
+    def _plant(self, spots, chosen=lambda x, y: True):
         for x, y in sorted(spots, key=lambda p: (p[1], p[0])):
             block = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)]
             regions = {self.regions[self.room_at(*p)] for p in block if p in spots}
-            if len(regions) == 1 and all(p in spots and p not in self.big for p in block):
+            if len(regions) == 1 and all(p in spots and p not in self.big for p in block) and chosen(x, y):
                 for q, p in enumerate(block):
                     self.big[p] = q
 
@@ -166,7 +174,9 @@ class Tileset:
             return "sand"
         if self.regions[room] == GRAVEYARD:
             return "paving"
-        if (x, y) in self.top and not (self._wooded(x, y) and (x, y) in self.inner):
+        if (x, y) in self.big or (x, y) in self.bushes:
+            return None
+        if (x, y) in self.top:
             return "grass" if self._wooded(x, y) else "dirt"
         if s not in GROUNDS:
             return None
@@ -203,21 +213,23 @@ class Tileset:
 
     def _ground(self, x, y):
         kind = self.ground[x, y]
-        noise = hashlib.md5(bytes((x, y))).digest()[0]
+        noise = scatter(x, y)
 
         def same(a, b):
             if not (0 <= a < 16 * W and 0 <= b < 8 * ROWS):
                 return True
             k = self.ground[a, b]
             if k is None:         # objects sit in a pale patch; walls do not
-                return self.map[b][a] in {CAVE, LADDER} or (a, b) in self.rock
+                planted = (a, b) in self.big or (a, b) in self.bushes
+                return self.map[b][a] in {CAVE, LADDER} or (a, b) in self.rock and not planted
             return k == kind or (a, b) in self.rock or kind == "dirt" and k == "sand"
         if kind == "bank":
             def dry(a, b):
                 return (a, b) not in self.water or self.at(a, b) == BRIDGE
             return self._edged(x, y, BANK, 0x04, dry)
         if kind == "grass":
-            fill = 0x0D if noise % 24 == 0 else 0x0E if noise % 3 == 0 else 0x01
+            flowers = 3 if (x, y) in self.inner else 24
+            fill = 0x0D if noise % flowers == 0 else 0x0E if noise % 3 == 0 else 0x01
             return self._edged(x, y, GRASS, fill, same)
         if kind == "dirt":
             return self._edged(x, y, DIRT, 0x0F if noise % 4 == 0 else 0x11, same)
@@ -308,10 +320,10 @@ class Tileset:
                 return False, False, self.whole("main", 0xE8)
             if at in self.big:
                 return False, False, self._big_tree(at)
-            if at in self.inner and self._wooded(x, y):
-                return False, False, self.whole("main", 0xCB)
+            if at in self.bushes:
+                return False, False, self.whole("main", 0xC4)
             if at in self.inner:   # mountain tops: bare ground, a few boulders
-                boulder = hashlib.md5(bytes((x, y, 0))).digest()[0] % 6 == 0
+                boulder = scatter(x, y, 0) % 6 == 0 and not self._wooded(x, y)
                 return False, False, self.whole("main", 0x64) if boulder else self._ground(x, y)
             return False, False, self._plateau(x, y) if at in self.top else self._cliff(x, y)
         if s in WATERS:

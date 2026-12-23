@@ -59,8 +59,8 @@ so on). Cave indexes refer to slots; use `level_number` for display.
 - All art is Seasons' own. `art.py` decompresses it from the user's ROM; the repo
   only names tilesets and metatile numbers.
 - Mountains are plateaus: a rim with red and cream trim, a layered cliff face on
-  the south side, and big trees (forest) or bare ground with a few boulders
-  (mountain) on top.
+  the south side, and flowery grass with bushes and big trees (forest) or
+  bare ground with a few boulders (mountain) on top.
 - NES trees are paired into Seasons' large round trees where a 2x2 block fits;
   the rest use the one-tile tree.
 - Level entrances use Syrup's hut where the NES had a tree, and the Subrosian

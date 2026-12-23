@@ -1,4 +1,4 @@
-"""Check the title screen: python tools/check_title.py ROM [picture.png]
+"""Check the title screen and the story before it: python tools/check_title.py ROM [picture.png]
 
 Boots without touching a button, so the intro has to lead to our title by itself.
 """
@@ -6,7 +6,8 @@ import sys
 
 from pyboy import PyBoy
 
-STAGE, STEP = 0xC2E6, 0xC2E7        # of what comes before the menu; the title is stage 3
+STAGE, STEP = 0xC2E6, 0xC2E7        # of what comes before the menu; the story is stage 2, the title 3
+TIME, FADING = 0xCBB3, 0xC4AB
 FALLS = (48, 112, 80, 144)
 TRIFORCE = (92, 38)             # a dot of it between the letters
 
@@ -21,11 +22,26 @@ def check(what, ok):
 
 gb = PyBoy(sys.argv[1], window="null", cgb=True)
 gb.set_emulation_speed(0)
-for _ in range(6000):
+turns, refreshes, seen = [0], [0], set()
+while (gb.memory[STAGE], gb.memory[STEP]) != (2, 1):
     gb.tick(1, False)
+gb.hook_register(3, 0x4E98, lambda _: turns.__setitem__(0, turns[0] + 1), None)
+gb.hook_register(0, 0x0040, lambda _: refreshes.__setitem__(0, refreshes[0] + 1), None)
+land = set()
+for i in range(6000):
+    gb.tick(1, True)
     if gb.memory[STAGE] == 3:
         break
+    if gb.memory[TIME] | gb.memory[TIME + 1] << 8 and not gb.memory[FADING] and i % 7 == 0:
+        picture = gb.screen.image.convert("RGB")
+        seen.add(picture.crop((0, 0, 160, 96)).tobytes())
+        land.add(picture.crop((0, 112, 160, 144)).tobytes())
+check(f"the words of the story rise ({len(seen)} pictures)", len(seen) > 200)
+check("the land below stands still", len(land) == 1)
+check(f"and in every frame ({refreshes[0]}, {turns[0]})", refreshes[0] - turns[0] < 3)
 check("the intro leads to the title", gb.memory[STAGE] == 3)
+gb.hook_deregister(3, 0x4E98)
+gb.hook_deregister(0, 0x0040)
 gb.tick(80, True)
 frames = []
 for _ in range(64):

@@ -16,7 +16,7 @@ import sys
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
 from check_dungeons import ENEMIES, Dungeon  # noqa: E402
-from playtest import HEALTH, ITEM_B, LINK_X, LINK_Y, SWORD_LEVEL  # noqa: E402
+from playtest import HEALTH, ITEM_B, LINK_X, LINK_Y, SWORD_LEVEL, TEXT_ACTIVE  # noqa: E402
 from seasonal.dungeons import SPITTING, Levels  # noqa: E402
 from seasonal.foes import DUNGEON_KINDS, STATUE, WALLMASTER  # noqa: E402
 from seasonal.items import ARROWS, BOW, SILVER_ARROWS  # noqa: E402
@@ -111,6 +111,7 @@ def feed(g, a):
     dy, dx = ((-1, 0), (0, 1), (1, 0), (0, -1))[side]
     y, x = m[a + 0x0B] + 34 * dy, m[a + 0x0D] + 34 * dx
     if not (0x24 <= y <= 0x8C and 0x24 <= x <= 0xCC):
+        g.stand(0x90 if m[a + 0x0B] < 0x58 else 0x20, 0x78, 0)      # or it stays in its corner
         g.gb.tick(4, True)
         return
     g.hold(BOMBS)
@@ -164,6 +165,13 @@ def check_kind(g, number, key):
         g.gb.tick(200, True)
     if not g.check(f"{name}: it is there", g.foes({kind.id})):
         return
+    if kind.name == "Zelda":                 # to reach her is to win: see play_through.py
+        quiet = not m[TEXT_ACTIVE]
+        g.stand(0x68, 0x78, 0)
+        g.gb.tick(150, True)
+        g.check(f"{name}: she thanks Link when he comes to her", quiet and m[TEXT_ACTIVE])
+        g.check(f"{name}: she stays", g.foes({0x76}))
+        return
     count = m[ENEMIES]
     if kind.counts:
         g.check(f"{name}: it counts", count)
@@ -181,29 +189,28 @@ def check_kind(g, number, key):
             moved = moved or any(g.at(a) != p for a, p in before.items())
         g.check(f"{name}: it moves", moved)
 
-    if kind.name != "Zelda":
-        hurt = False
-        for _ in range(240):
-            foes = targets(g, ids) if kind.id not in (0x15, 0x0E) else g.foes(ids)
-            m[0xD02B] = 0
-            if foes:
-                g.stand(*g.at(foes[-1]), 0)
-            g.gb.tick(3, True)
-            hurt = (m[HEALTH] < m[HEALTH + 1] or m[0xD02B] or g.state[:2] != key
-                    or kind.id == 0x43 and any(m[a + 4] == CLINGING for a in g.foes(ids))
-                    or kind.id in (WALLMASTER, 0x24) and foes and not m[0xD01A] & 0x80
-                    or kind.id == 0x15 and m[0xCC89])
-            if hurt or not g.foes(ids):
-                break
-        g.check(f"{name}: it hurts", hurt)
-        g.gb.tick(30, True)
-        g.heal()
-        if g.state[:2] != key or kind.id in (WALLMASTER, 0x24):      # carried away, or swallowed
-            g.enter(*key)
-            g.stand(0x20, 0x68, 0)
-            g.gb.tick(200, True)
-            alone(g, ids)
-    if not kind.counts and kind.name != "Zelda":
+    hurt = False
+    for _ in range(240):
+        foes = targets(g, ids) if kind.id not in (0x15, 0x0E) else g.foes(ids)
+        m[0xD02B] = 0
+        if foes:
+            g.stand(*g.at(foes[-1]), 0)
+        g.gb.tick(3, True)
+        hurt = (m[HEALTH] < m[HEALTH + 1] or m[0xD02B] or g.state[:2] != key
+                or kind.id == 0x43 and any(m[a + 4] == CLINGING for a in g.foes(ids))
+                or kind.id in (WALLMASTER, 0x24) and foes and not m[0xD01A] & 0x80
+                or kind.id == 0x15 and m[0xCC89])
+        if hurt or not g.foes(ids):
+            break
+    g.check(f"{name}: it hurts", hurt)
+    g.gb.tick(30, True)
+    g.heal()
+    if g.state[:2] != key or kind.id in (WALLMASTER, 0x24):      # carried away, or swallowed
+        g.enter(*key)
+        g.stand(0x20, 0x68, 0)
+        g.gb.tick(200, True)
+        alone(g, ids)
+    if not kind.counts:
         return
 
     if WAY.get(number) in (SHOTS, FEED) or number in (0x38, 0x39):
@@ -221,9 +228,6 @@ def check_kind(g, number, key):
         g.shot()
         return
     g.gb.tick(60, True)
-    if kind.name == "Zelda":
-        g.check(f"{name}: she stays", g.foes({0x76}))
-        return
     g.check(f"{name}: nothing is left of it", not g.foes(ids))
     if boss:
         g.gb.tick(60, True)

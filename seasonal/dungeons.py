@@ -6,11 +6,11 @@ of 12x7 squares grows to 13x9 inside a wall one square thick: one column is draw
 twice, which puts the doors in the middle of the room, and one row on each side of
 the middle.
 """
-from . import foes, items
+from . import ending, foes, items
 from .art import decompress, tileset_collisions, tileset_layout
 from .asm import assemble
 from .caves import entrances, game_text, write_layouts
-from .items import ITEMS
+from .items import BAIT, ITEMS
 from .tileset import compress_layouts
 
 W, ROWS = 15, 11
@@ -53,6 +53,7 @@ OPEN = {0x24, 0x68, 0x74}
 LOCKS = {"key", "key 2"}
 
 CLEAR, BLOCK_DOOR, BLOCK_STAIRS = {1, 2, 3, 7}, 4, 5          # NES secret triggers
+CARRIERS = 0x17, 0x2A, 0x30        # who carries the item of the room if he comes first: see the NES code
 WALLMASTER, GANON = 0x27, 0x3E    # NES monster numbers
 
 # Interaction ids. The keeper replaces the scripts of the original dungeons.
@@ -245,7 +246,8 @@ class Levels:
         return y * 16 + 8, x * 16 + 8
 
 
-def install(gb, world, ts):
+def install(gb, world, ts, start):
+    """`start`: where the adventure begins, as the game keeps it in a file."""
     levels = Levels(world)
     _rooms(gb, levels)
     _dungeon_data(gb, levels)
@@ -257,6 +259,7 @@ def install(gb, world, ts):
     keeper = Keeper(gb, world, texts, levels.doors)
     _objects(gb, levels, keeper)
     keeper.write()
+    ending.install(gb, world.rom, texts, KEEPER, BOX, MUSIC[9], start, world.quest == 2)
     texts.write()
     return levels
 
@@ -534,7 +537,7 @@ def _room_objects(levels, key, keeper):
     level = levels.level_of[key]
     if key in levels.cellars:
         cellar = levels.cellars[key]
-        return interaction(KEEPER, keeper.item(cellar["item"]), *CELLAR_ITEM_AT) if cellar["cellar"] else b""
+        return interaction(KEEPER, cellar["item"], *CELLAR_ITEM_AT) if cellar["cellar"] else b""
     room, at, out = levels.rooms[key], levels.places[key], b""
     trigger = room["trigger"]
     if key in levels.start.values():
@@ -546,23 +549,27 @@ def _room_objects(levels, key, keeper):
     if room["layout"] in SPITTING:
         out += foes.statues(STATUE)
     if GANON in room["monsters"]:             # his room lights up for the fight
-        out += interaction(KEEPER, LIGHT, 0, 0)
+        out += interaction(KEEPER, ending.POSE, 0, 0)
     elif room["dark"]:
         out += bytes([0xF8, 0x08, 0, 0]) + interaction(KEEPER, DARK, 0, 0)
-    if trigger in CLEAR | {BLOCK_DOOR}:
+    if trigger in CLEAR | {BLOCK_DOOR} and room["item"] != ending.TRIFORCE_OF_POWER:
         for n, side in enumerate(SIDES):
             if room["doors"][side] == "shutter":
                 x, y = DOOR_AT[side]
                 out += interaction(DOOR, 8 + n, y << 4 | x, 0)
-    if keeper.guards(level, room):
+    if keeper.guards(level, room) or room["item"] == ending.TRIFORCE_OF_POWER:
         for n, side in enumerate(SIDES):
             if levels.doors_of(key)[side] == "shutter":
                 x, y = DOOR_AT[side]
                 out += interaction(DOOR, 4 + n, y << 4 | x, 0)
     if trigger == BLOCK_STAIRS:
         out += interaction(DUNGEON_STUFF, 4, 0, 0)
-    if room["item"] != NOTHING:
-        out += interaction(KEEPER, keeper.item(room["item"], trigger in {3, 7}), *levels.item_at(key))
+    if foes.ZELDA in room["monsters"]:
+        out += interaction(KEEPER, ending.SCENE, 0, 0)
+    if room["item"] == ending.TRIFORCE_OF_POWER:
+        out += interaction(KEEPER, ending.POWER, *levels.item_at(key))
+    elif room["item"] != NOTHING:
+        out += interaction(KEEPER, keeper.item(room, trigger in {3, 7}), *levels.item_at(key))
         if room["item"] == TRIFORCE:
             out += interaction(KEEPER, EXIT, 0, 0)
     return out + keeper.person(level, room)
@@ -620,8 +627,8 @@ class Texts:
 HINT, BOMBS, HUNGRY, GATE = range(4)
 OLD_MAN, MOBLIN = (0x99, 0), (0x96, 0)
 PERSON_AT = 0x48, 0x78
-WHEN_CLEAR, PERSON, EXIT, LIGHT, DARK = 0x40, 0x80, 0x7F, 0x7E, 0x7D      # subids; the rest are items
-BAIT = 0x47
+CARRIED = 0x20                                   # with an item's number: the first monster has it
+WHEN_CLEAR, PERSON, EXIT, DARK = 0x40, 0x80, 0x7F, 0x7E      # subids; the rest are items
 HUNDRED = 0x0C                                   # the game's number for 100 Rupees
 
 CODE = f"""
@@ -634,14 +641,22 @@ main:                       ; d = this object
     jp nz,person
     cp ${EXIT:x}
     jp z,exit
-    cp ${LIGHT:x}
-    jr z,light
     cp ${DARK:x}
-    jr z,dark
+    jp z,dark
+    cp {ending.POWER}
+    jr c,item
+    ld hl,$4000             ; one of those in ending.py
+    ld e,{ending.BANK}
+    jp $008A                ; interBankCall
 
-    call $1956              ; an item: getThisRoomFlags
+item:
+    call $1956              ; getThisRoomFlags
     and ${ITEM_FLAG:x}
     jp nz,$3AD9             ; interactionDelete
+    ld e,$44
+    ld a,(de)
+    or a
+    jr nz,carry
     bit 6,b
     jr z,make
     ld a,($CC30)            ; wNumEnemies
@@ -654,7 +669,7 @@ main:                       ; d = this object
     pop bc
 make:
     ld a,b
-    and $3F
+    and $1F
     ld b,a
     add a,a
     ld c,a
@@ -684,7 +699,98 @@ make:
     ld (hl),a
 here:
     call $21FD              ; objectCopyPosition
+    ld e,$42
+    ld a,(de)
+    and {CARRIED}
+    jp z,$3AD9
+    ld e,$70                ; the first of those that carry things
+    ld a,h
+    ld (de),a
+    ld h,$D0
+search:
+    ld l,$80
+    ld a,(hl+)
+    or a
+    jr z,not_him
+    ld bc,carriers
+known:
+    ld a,(bc)
+    or a
+    jr z,not_him
+    cp (hl)
+    jr z,him
+    inc bc
+    jr known
+him:
+    inc e
+    ld a,h
+    ld (de),a
+    inc e
+    ld a,(hl)
+    ld (de),a
+    ld e,$44
+    ld a,1
+    ld (de),a
+    jr carry
+not_him:
+    inc h
+    ld a,h
+    cp $E0
+    jr nz,search
     jp $3AD9
+
+carry:                      ; the item goes where he goes, in front of him
+    ld e,$70
+    ld a,(de)
+    ld b,a
+    inc e
+    ld a,(de)
+    ld h,a
+    inc e
+    ld l,$80
+    ld a,(hl+)
+    or a
+    jr z,drop
+    ld a,(de)
+    cp (hl)
+    jr nz,drop
+    ld d,b
+    ld e,$4B
+    ld l,$8B
+    ld a,(hl)
+    ld (de),a
+    ld e,$4D
+    ld l,$8D
+    ld a,(hl)
+    ld (de),a
+    ld e,$4F
+    ld l,$8F
+    ld a,(hl)
+    ld (de),a
+    ld e,$5A
+    ld a,(de)
+    or a
+    ret z                   ; not ready yet
+    ld a,$C1
+    ld (de),a
+    ret
+drop:
+    ld h,b
+    ld l,$4B
+    ld b,(hl)
+    ld l,$4D
+    ld c,(hl)
+    push hl
+    call $14A5              ; what is there?
+    pop hl
+    call nz,$21FD           ; no good: where it would lie without him
+    ld l,$4F
+    ld (hl),0
+    ld l,$5A
+    ld (hl),$C2
+    jp $3AD9
+carriers:
+    db {",".join(str(foes.DUNGEON_KINDS[n].id) for n in CARRIERS)},0
 
 dark:                       ; any flame of the candle lights the room
     ld a,({items.CANDLE_USED})
@@ -694,19 +800,6 @@ dark:                       ; any flame of the candle lights the room
     or a
     ret nz
     call $31FB
-    jp $3AD9
-
-light:                      ; a dark room, but not for long
-    ld a,($C4AB)            ; wPaletteThread_mode
-    or a
-    ret nz
-    ld e,$46
-    ld a,(de)
-    inc a
-    ld (de),a
-    cp 64
-    ret c
-    call $31FB              ; brightenRoom
     jp $3AD9
 
 exit:                       ; the piece takes Link outside
@@ -939,8 +1032,9 @@ class Keeper:
         self.gb, self.world, self.texts, self.doors = gb, world, texts, doors
         self.people = []
 
-    def item(self, number, when_clear=False):
-        return number | WHEN_CLEAR * when_clear
+    def item(self, room, when_clear):
+        carried = room["monsters"] and room["monsters"][0] in CARRIERS and not when_clear
+        return room["item"] | WHEN_CLEAR * when_clear | CARRIED * bool(carried)
 
     def guards(self, level, room):
         return 0x36 in room["monsters"] or level == 9 and 0x4B in room["monsters"]
@@ -968,7 +1062,7 @@ class Keeper:
 
     def write(self):
         table = {n: (i.treasure, i.subid) for n, i in items.ITEMS.items()}
-        treasures = b"".join(bytes(table.get(n, (0, 0))) for n in range(0x40))
+        treasures = b"".join(bytes(table.get(n, (0, 0))) for n in range(0x20))
         out = b"\0\0" + b"".join(bytes([self.doors[n][0], self.doors[n][2][1] << 4 | self.doors[n][2][0]])
                                  for n in range(1, 10))
         size = len(assemble(CODE, 0x4000, dict(treasures=0, outside=0, people=0))[0])

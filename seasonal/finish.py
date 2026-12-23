@@ -75,3 +75,4 @@ ARROW_ACROSS = Finish((LIGHT, EDGED, MAIN), columns=(_, *range(7), 8, 9, *range(
 RAFT = Finish((LIGHT, LIGHT, EDGED), (_, 0, 1, 2, 4, 5, 6, 8, 8, 9, 10, 11, 12, 12, 14, _), tuple(range(16)),
               shadows=(6, 12))
 LADDER = Finish((LIGHT, LIGHT, EDGED), (3, 1, 2, 3) * 4, tuple(range(16)), framed=True, hanging=True)
+ASHES = Finish((LIGHT, MAIN, EDGED), (*range(1, 16), _), tuple(range(16)), framed=True)

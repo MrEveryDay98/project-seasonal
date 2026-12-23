@@ -23,7 +23,7 @@ from seasonal.world import World  # noqa: E402
 
 BUTTON = dict(N="up", E="right", S="down", W="left")
 NEAR = dict(N=(0x1C, 0x78), E=(0x58, 0xD8), S=(0x90, 0x78), W=(0x58, 0x18))
-ENEMIES = 0xCC30
+ENEMIES, BOOMERANG = 0xCC30, 0x21
 SOLID = {0xB0, 0x94, 0xB4, 0xF4}           # first tile of blocks, statues and water
 BOSSES = {*range(0x31, 0x3F), *range(0x41, 0x4A)} - {0x35, 0x36, 0x37}
 OWNED, KEYS, RUPEES, MAX_BOMBS, CANDLE_LEVEL, PIECES = 0xC692, 0xC66E, 0xC6A5, 0xC6AB, 0xC6AE, 0xC6BB
@@ -62,6 +62,8 @@ class Dungeon(Game):
         for a in range(0xD080, 0xE080, 0x100):
             for i in range(0x40):
                 m[a + i] = 0
+            if m[a + 0x40] and m[a + 0x41] == BOOMERANG:       # it outlives who threw it
+                m[a + 0x40:a + 0x80] = [0] * 0x40
         m[ENEMIES] = 0
         self.gb.tick(wait, True)
 
@@ -80,10 +82,18 @@ class Dungeon(Game):
     def flags(self):
         return self.gb.memory[0xC500 + (self.state[0] & ~2) * 0x100 + self.state[1]]
 
+    def item_place(self, key):
+        """Where the item of a room lies now: a monster may have carried it off."""
+        m = self.gb.memory
+        for a in range(0xD240, 0xE040, 0x100):
+            if m[a] and m[a + 1] == 0x60:
+                return m[a + 0x0B], m[a + 0x0D]
+        return self.levels.item_at(key)
+
     def take_item(self, key):
         self.clear()
         self.heal()
-        self.place(*self.levels.item_at(key))
+        self.place(*self.item_place(key))
         self.gb.tick(40, True)
         self.close_text()
         return bool(self.flags() & 0x20)
@@ -229,26 +239,36 @@ def check_door(g, level):
     g.check(f"Level {level}: the way out", g.state[:2] == (4, screen))
 
 
-def check_block(g, key, name):
-    """Push the block once the monsters are gone, and see what it opens."""
-    levels, m = g.levels, g.gb.memory
+def push_way(levels, key):
+    """A way that the loose block of a room can go: (button, dx, dy)."""
     x, y = levels.places[key]["block"]
-    grid, room = levels.layouts[key], levels.rooms[key]
+    grid = levels.layouts[key]
     def free(x, y):
         return 0 < x < 14 and 0 < y < 10 and grid[y * 16 + x] == 0xA0
     for button, dx, dy in (("left", -1, 0), ("right", 1, 0), ("up", 0, -1), ("down", 0, 1)):
         if free(x + dx, y + dy) and free(x - dx, y - dy):
-            break
-    else:
+            return button, dx, dy
+
+
+def push(g, key, way):
+    (x, y), (button, dx, dy) = g.levels.places[key]["block"], way
+    g.place((y - dy) * 16 + 8, (x - dx) * 16 + 8)
+    g.press(button, hold=60, wait=90)
+    return g.gb.memory[0xCF00 + y * 16 + x] != 0x1C
+
+
+def check_block(g, key, name):
+    """Push the block once the monsters are gone, and see what it opens."""
+    levels, m = g.levels, g.gb.memory
+    room = levels.rooms[key]
+    if not (way := push_way(levels, key)):
         g.check(f"{name}: the block has nowhere to go", False)
         return
     for _ in range(3):                 # a shot still in the air may push Link off his way
         g.enter(*key)
         g.close_text()
         g.clear(30)
-        g.place((y - dy) * 16 + 8, (x - dx) * 16 + 8)
-        g.press(button, hold=60, wait=90)
-        if moved := m[0xCF00 + y * 16 + x] != 0x1C:
+        if moved := push(g, key, way):
             break
     g.check(f"{name}: the block moves", moved)
     if room["trigger"] == BLOCK_DOOR:

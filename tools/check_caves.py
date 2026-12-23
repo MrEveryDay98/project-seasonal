@@ -1,13 +1,16 @@
 """Enter and leave every overworld cave in the running game, and try one cave of
 each kind: buy, take, pay, gamble.
 
-    python tools/check_caves.py NES_ROM build/seasonal.gbc doors|wares [shots.png]
+    python tools/check_caves.py NES_ROM build/seasonal.gbc doors|wares|keys [shots.png]
 
 `doors` walks into every cave. Those behind secrets are opened by hand, by putting
-a door where the secret is. `wares` tries what is inside them.
+a door where the secret is. `wares` tries what is inside them; `keys` opens a level with a
+key from a shop.
 """
 import os
 import sys
+
+from pyboy import PyBoy
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
 from playtest import COLLISION, HEALTH, LAYOUT, SWORD_LEVEL, TEXT_ACTIVE, Game  # noqa: E402
@@ -18,7 +21,9 @@ from seasonal.tileset import DOORS, FIRST_CAVE  # noqa: E402
 from seasonal.world import World  # noqa: E402
 
 INVINCIBLE = 0xD02B
+MENU_PAGE = 0xCBCF
 RUPEES, TREASURES, FLAGS = 0xC6A5, 0xC692, 0xCA00
+SMALL_KEYS = 0xC66E                     # one count for all levels
 
 
 class Caves(Game):
@@ -54,6 +59,40 @@ class Caves(Game):
 
     def has(self, treasure):
         return bool(self.gb.memory[TREASURES + treasure // 8] >> treasure % 8 & 1)
+
+    def save_and_reload(self):
+        """Save from the menu, switch the machine off, and take the file up again."""
+        self.press("start", wait=90)
+        while self.gb.memory[MENU_PAGE] != 2:
+            self.press("select", wait=60)
+        self.press("left", wait=30)             # from the first piece to SAVE
+        self.press("a", wait=60)
+        self.press("down", wait=20)
+        self.press("a", wait=200)
+        self.gb.stop(save=True)
+        self.gb = PyBoy(os.path.join(self.dir, "rom.gbc"), window="null", cgb=True,
+                        sound_emulated=True)
+        self.gb.set_emulation_speed(0)
+        self.gb.tick(300, True)
+        for button in "start", "start", "start", "a", "a":      # file 1, text speed
+            self.press(button, wait=80)
+        self.gb.tick(300, True)
+        self.read()
+
+    def first_door(self):
+        """Go to the first locked door of Level 1."""
+        for i, v in enumerate((0x84, 0xF3, 0, 0x57, 3)):
+            self.gb.memory[0xCC63 + i] = v
+        self.gb.tick(150, True)
+        self.read()
+
+    def push_door(self):
+        """Lean on that door; True if it lets Link through."""
+        self.peace()
+        self.place(0x18, 0x78)
+        self.press("up", hold=80, wait=80)
+        self.read()
+        return self.state[1] == 0xE3
 
     def taken(self):
         return bool(self.gb.memory[FLAGS + self.state[1]] & caves.ITEM_FLAG)
@@ -165,9 +204,10 @@ def wares(g, world, check):
     g.shot()
     check("prices survive the menu", digits == [m[0x99A0 + i] for i in range(20)]
           and any(0x30 <= d < 0x3A for d in digits))
+    keys = 0
     for cave in (0x1E, 0x1F, 0x20):
         for slot, (item, price) in enumerate(world.cave_wares(cave)):
-            if item is None or item in (caves.KEY, 0x1C):
+            if item is None or item == 0x1C:
                 continue
             g.warp_in(where[cave][0])
             g.rupees = 300
@@ -176,6 +216,9 @@ def wares(g, world, check):
             x = (left, middle, right)[slot] + (4 if price > 99 else 0)
             paid = g.ask(x)
             check(f"cave {cave:02x} sells item {item:02x} for {want} (got {paid})", paid == want)
+            if item == caves.KEY:
+                keys += 1
+                check(f"that makes {keys} keys", m[SMALL_KEYS] == keys)
             if item == caves.HEART:
                 check("it fills one heart", m[HEALTH] == 8)
 
@@ -233,6 +276,27 @@ def wares(g, world, check):
     check(f"money game results {sorted(seen)}", len(seen) > 1 and seen <= {-10, -40, 20, 50})
 
 
+def keys(g, world, check):
+    """A key from a shop, kept in a saved game, opens a level's door."""
+    shop = next(r for r, e in caves.entrances(world).items() if e[0] == 0x20)
+    g.first_door()
+    check("without a key the door stays shut", not g.push_door())
+    g.warp_in(shop)
+    g.rupees = 200
+    paid = g.ask(0x58), g.ask(0x58)
+    check(f"two keys for 80 each {paid}", paid == (80, 80) and g.gb.memory[SMALL_KEYS] == 2)
+    g.shot()
+    g.save_and_reload()
+    check("both are in the saved game", g.gb.memory[SMALL_KEYS] == 2 and g.rupees == 40)
+    g.first_door()
+    check("one opens the door", g.push_door() and g.gb.memory[SMALL_KEYS] == 1)
+    g.shot()
+    g.save_and_reload()
+    check("and is gone from the next saved game", g.gb.memory[SMALL_KEYS] == 1)
+    g.first_door()
+    check("where the door is still open", g.push_door() and g.gb.memory[SMALL_KEYS] == 1)
+
+
 def main():
     world = World(NesRom.load(sys.argv[1]))
     g = Caves(sys.argv[2])
@@ -244,7 +308,7 @@ def main():
         print(("ok    " if ok else "FAIL  ") + what, flush=True)
 
     g.new_game()
-    {"doors": doors, "wares": wares}[sys.argv[3]](g, world, check)
+    {"doors": doors, "wares": wares, "keys": keys}[sys.argv[3]](g, world, check)
     if len(sys.argv) > 4:
         g.save_shots(sys.argv[4])
     g.close()

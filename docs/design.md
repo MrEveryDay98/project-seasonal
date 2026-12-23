@@ -55,7 +55,12 @@ code. Only the tables at the top of the file know about particular levels.
 - **The keeper** (interaction `$20`, code in bank `$54`) is one object for whatever the
   engine has no part for: items on the floor or after a fight, old men and their hints,
   bomb upgrades, the hungry Goriya, the gate of Level 9, the way out with a piece of
-  the Triforce, and light in dark rooms.
+  the Triforce, and light in dark rooms. Its numbers from `$78` on are the scenes of
+  `seasonal/ending.py`, in bank `$55`.
+- **Carried items.** As in the NES code, an item goes where the first monster of its room
+  goes if that is a Stalfos, a Gibdo or a Like-Like. Link can take it from the monster;
+  otherwise it stays where the monster falls. If the monster is already gone when Link
+  comes back, the item lies in its usual place.
 - **Dark rooms** have Seasons' unlit torches in the corners. As on the NES, one flame of
   the candle lights the room, wherever it burns. Ganon's room lights up by itself.
 - **Keys** are one shared count, `wDungeonSmallKeys[0]`, as on the NES.
@@ -73,7 +78,28 @@ groups `$02` and `$3A`, name plates `28:5646-628F`. Small patches: `1:5DBF`, `2:
 
 `tools/check_dungeons.py` enters every room, compares it with the NES, uses every door,
 item, block, staircase and ditch, and plays Level 1 from start to end.
+`tools/play_through.py` plays the whole game, the ending included, one part per level and
+all parts at once. A part starts with what the parts before it must end with. It also
+lists the ways to run out of keys and the rooms with no way back. There are a few of
+each, all as in the NES maps: spending the first key of Level 6 on the lock between `6A`
+and `7A`, one order of four locks in Level 7, a one-way door in Level 5 and four on the
+west side of Level 9. A key or bombs from a shop gets Link on; saving and continuing at
+the entrance gets him out.
 `tools/dungeon_map.py` draws a whole level from the running game.
+
+### The ending (`seasonal/ending.py`)
+
+- Link holds up the Triforce when he comes to Ganon. Ganon leaves ashes with the Triforce
+  of Power on them; taking it opens the shutter to Zelda.
+- Beside Zelda the closing words are said and both hold up a Triforce. Then the file is
+  saved as finished, with full hearts, and goes on at the first screen of the game.
+- The credits are the engine's own: its scenery, timing and music, with the names and the
+  closing words read from the NES ROM. A line of the screen holds ten sprites and the
+  screen forty, so `_timing` spaces the pages.
+- Lines of the NES ending that promise another quest are left out, since there is no
+  second quest to go to yet; so is the player's name and count of deaths.
+- Space: bank `$55`, `$19:7800-79DF` (letters), `$1A:7C00-7DFF` (sprites), `$14:4000-459C`
+  (the credits' own lists), `0A:6DD2` (their timing), and patches at `3:5E8A` and `3:62BD`.
 
 ## Enemies
 
@@ -192,14 +218,15 @@ hand out the same things. Better kinds are never replaced by worse ones.
 
 | NES item | Here |
 |---|---|
-| swords, shields, boomerangs, bombs, rod, bracelet, recorder, letter, keys, map, compass, rupees, hearts | the Seasons item nearest to it |
+| swords, shields, boomerangs, bombs, rod, bracelet, recorder, letter, map, compass, rupees, hearts | the Seasons item nearest to it |
 | candle | throws one flame, an ember seed's: blue once a screen, red as often as you like. Needs no seeds and opens no seed menu |
 | bow and arrows | an arrow costs a rupee and needs both bow and arrows; silver ones do twice the harm |
 | rod | swings, and shoots a beam; with the book the beam burns where it hits |
 | rings | half and a quarter of the harm, and a blue or red tunic. They are worn at once; the ring menu is not used |
 | potions | save Link once or twice when his hearts run out, like Seasons' own potion, instead of being drunk from the menu |
+| keys | one count for all levels, so a key from a shop opens any lock |
 | magical key | opens locked doors and uses up no small keys (hook at 06:433B) |
-| meat | only feeds the hungry Goriya; monsters do not come for it |
+| bait | lies on the ground for 765 frames, one at a time, and draws Octoroks, Moblins, Goriyas, Vire and Keese. It is only used up by the hungry Goriya |
 | raft, ladder, book, silver arrows and others without a counterpart | treasure flags that Seasons leaves unused, saved with the file |
 | Triforce pieces | Seasons' essences, in the menu too |
 
@@ -214,8 +241,14 @@ hand out the same things. Better kinds are never replaced by worse ones.
 - The third page of the menu showed essences, the season and pieces of heart. Now it has
   the Triforce and "save".
 - Words replace lines of Seasons that this game never shows (`UNUSED`), in their space.
-- Code: banks $06 (from $7800: candle, bow, rings, potions) and $07 (from $7900: arrow,
-  rod's beam, book). An arrow is item $28.
+- Code: banks $06 (from $7800: candle, bait, bow, rings, potions) and $07 (from $7900:
+  bait, arrow, rod's beam, book). An arrow is item $28; the bait is treasure $04 and,
+  lying down, item $14.
+- The bait does what a scent seed does: it sets `wScentSeedActive` and its place each frame.
+  Lynels, Ropes and Darknuts would come for that too, so they no longer do; Keese (hooks to
+  0D:7F80) and Vire now turn towards it. On the NES black Keese do not come. Here all Keese
+  are the same monster, and do.
+- `fitted` stops the build if a line of our text is wider than the box.
 - Gasha seeds, the ring menu, tree seeds, Maple and seasons are never given or called.
 
 ## Secrets and ways across (`seasonal/secrets.py`)
@@ -240,7 +273,8 @@ hand out the same things. Better kinds are never replaced by worse ones.
   frame (05:54AB), a square is broken (06:472A), the recorder ends (06:4D08). State is in
   $C580-$C58C, which is not saved. Our objects are interaction $15.
 - `tools/check_secrets.py` opens every secret with its item, comes back, and goes in. It
-  also tries each crossing, maze, the wind and what every item does.
+  also tries each crossing, maze, the wind and what every item does, who comes for the bait,
+  and what a saved game keeps.
 
 ## Caves
 
@@ -261,11 +295,11 @@ hand out the same things. Better kinds are never replaced by worse ones.
   digits, drawn above the ware. Amounts the game has no code for replace unused ones.
 - Taken gifts are remembered by the room flag; the door repair charge is too. The
   money game and the advice allow one pick a visit (bit 6 of `wInShop`).
-- Differences from the NES: keys are not sold, because a key belongs to one level in
-  this engine. The money game does not turn over the other two rupees.
+- A difference from the NES: the money game does not turn over the other two rupees.
 - The engine takes two doors side by side for one wide door. Link often comes out just
   right of a secret, so metatiles $E8 and $E7 are left out of that rule.
-- `tools/check_caves.py` walks through every cave and tries one of each kind.
+- `tools/check_caves.py` walks through every cave, tries one of each kind, and takes a bought
+  key through a saved game to a level's door.
 
 ## Map screen
 
@@ -294,12 +328,28 @@ hand out the same things. Better kinds are never replaced by worse ones.
   runs through eight steps.
 - Hooks in bank 3: the picture (4DBD), the sprites of every frame (4D8E), and the end of the
   intro (5241), which used to scroll up a tree to Seasons' name.
+
+### The story before it
+
+`seasonal/story.py`, bank $5C, in place of the ride of Seasons' intro (hook at 3:4E98).
+
+- The place is Seasons' picture (graphics header $9B) without the rider, three rows of
+  sky higher so that it fills the screen. The words are those of the later releases of
+  the NES game, in the letters of the user's own ROM.
+- There is one background and the picture has it, and ten sprites in a row are too few
+  for a line of text. So the words are drawn into the sky: two lines each frame, all
+  of them within four, and then everything is a dot higher. For each line the two rows of
+  tiles it touches are put together in WRAM bank 4 and sent at the next vertical blank.
+- White and black (the shadow) take two of the four colours of every square of sky, so the
+  clouds have fewer than in Seasons. The two rows with hills have a mask, so that the words
+  come up from behind them.
 - `tools/check_title.py` boots with and without touching a button.
 
 ## Next
 
-1. The ending: Level 9 has Ganon and Zelda, but nothing happens after
-   them. Then playing the whole game through from the start.
+1. The second quest: its levels are read (`--quest 2`) but not built, and a finished file
+   starts the first one again.
+2. The title screen is still that of Seasons.
 
 ### Later, once the whole game works
 

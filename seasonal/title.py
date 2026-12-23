@@ -28,7 +28,7 @@ GLOW = [(31, 20, 3), (31, 24, 9), (31, 28, 16), (31, 24, 9), (31, 20, 3), (28, 1
 
 FRAME = 1, 1, 18, 9                        # left, top, right, bottom: its outer tiles
 LOGO_AT = 24, 18
-SWORD_AT, HILT_AT = (62, 59), 117
+SWORD_AT, HILT_AT = (61, 59), 117             # whole tiles apart
 FALLS = 6, 14, 4                           # left, top, width
 COPYRIGHT_AT, START_AT = (5, 10), (2, 12)
 # Columns of rock from back to front: left and top. Each is four tiles wide.
@@ -247,27 +247,28 @@ def pack(picture):
 # --- what moves ---------------------------------------------------------------
 
 def sword(nes):
-    """The NES's sword with an outline, as 8x16 sprites: the blade, then three of hilt."""
-    edge = finish.Finish((finish.LIGHT, finish.MAIN, finish.MAIN), columns=tuple(range(40)))
-
-    def outlined(columns):
+    """The NES's sword with an outline, as 8x16 sprites: two of the tip, one of the blade,
+    three of the hilt."""
+    def outlined(columns, dots):
         rows = [[0] * 8 * len(columns)] * 2
         rows += [sum((nes.at(x, 13)[y] for x in columns), []) for y in range(8)]
         rows += [sum((nes.at(x, 14)[y] if x > 21 else [0] * 8 for x in columns), []) for y in range(8)]
+        edge = finish.Finish((finish.LIGHT, finish.MAIN, finish.MAIN), columns=dots)
         return finish.tiles(finish.finish(rows, edge)[:16])
-    blade = outlined([20, 21, 22, 23, 24])
-    return blade[32:64], blade[64:]
+    tip = outlined([7, 8, 9], (None, *range(23)))          # one dot later: room for its outline
+    blade = outlined([20, 21, 22, 23, 24], tuple(range(40)))
+    return tip[:64], blade[32:64], blade[64:]
 
 
 def install(gb, rom):
     nes = NesTitle(rom)
     picture, water = compose(nes, gb)
     tiles, numbers, attrs, palettes = pack(picture)
-    blade, hilt = sword(nes)
+    tip, blade, hilt = sword(nes)
     waves = [b"".join(nes.sprite(n + 8 * shape) for n in (0xB2, 0xB4, 0xB6, 0xB8)) for shape in range(3)]
     crests = [b"".join(nes.sprite(n + 8 * frame) for n in (0xA2, 0xA4, 0xA6, 0xA8)) for frame in range(2)]
-    objects = blade + hilt + b"".join(waves + crests)
-    first_wave, first_crest = 8, 8 + 24
+    objects = tip + blade + hilt + b"".join(waves + crests)
+    first_wave, first_crest = 12, 12 + 24
 
     # The water's square is redrawn in place, each time one line lower
     pal = next(attrs[i] & 7 for i in [FALLS[1] * W + FALLS[0]])
@@ -278,8 +279,8 @@ def install(gb, rom):
     water_at = (0x8000 if n & 0x80 else 0x9000) + 16 * n | a >> 3
 
     x, y = SWORD_AT
-    still = [(y, i, 0, 1) for i in range(x, HILT_AT, 8)]
-    still += [(y, HILT_AT + 8 * i, 2 + 2 * i, 2) for i in range(3)]
+    still = [(y, at, min(2 * i, 4), 1) for i, at in enumerate(range(x, HILT_AT, 8))]
+    still += [(y, HILT_AT + 8 * i, 6 + 2 * i, 2) for i in range(3)]
     still = bytes([len(still)]) + b"".join(bytes([y + 16, x + 8, tile, look]) for y, x, tile, look in still)
     glowing = [ENGINE["palettes"] + 8 * i + 2 * p.index(GOLD) for i, p in enumerate(palettes) if GOLD in p]
     colors = b"".join(_word(c) for p in palettes for c in (p + [BLACK] * 4)[:4]).ljust(64, b"\0")

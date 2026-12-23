@@ -5,8 +5,8 @@ Game Boy Color ROM you build yourself from two ROMs you legally own.
 
 **Status:** the ROM builds, boots, and lets you walk the whole first-quest overworld
 and its nine levels, fight the monsters, find and use the items, open the secrets and
-visit the caves: shops, gifts, hints and the money game. It has not been played through
-from start to end yet. The intro is still Seasons'.
+visit the caves: shops, gifts, hints and the money game, and save Zelda. A script plays it
+from the sword to the credits; no person has done so yet.
 
 No game assets live in this repository. ROMs and everything extracted from them
 are ignored by git; keep it that way.
@@ -46,10 +46,11 @@ Add `--quest 2` for the second quest.
     python -m pytest                              # no ROM needed
     python tools/crosscheck_6502.py path/to/nes.nes   # needs py65
     python tools/playtest.py build/seasonal.gbc       # needs pyboy, pillow
-    python tools/check_caves.py path/to/nes.nes build/seasonal.gbc doors   # or wares
+    python tools/check_caves.py path/to/nes.nes build/seasonal.gbc doors   # or wares, keys
     python tools/check_secrets.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc   # items, secrets, crossings
     python tools/check_foes.py path/to/nes.nes build/seasonal.gbc   # fights every dungeon monster
     python tools/check_dungeons.py path/to/nes.nes build/seasonal.gbc   # every room of every level
+    python tools/play_through.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc   # the whole game
     python tools/dungeon_map.py build/seasonal.gbc 1 level1.png   # a picture of a whole level
     python tools/check_map.py build/seasonal.gbc      # the same
     python tools/check_title.py build/seasonal.gbc    # the title screen

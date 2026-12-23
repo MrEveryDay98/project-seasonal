@@ -378,30 +378,11 @@ def _shared_keys(gb):
     for bank, addr, old, new in (
             (2, 0x522B, index, first),                  # shown at the top of the screen
             (2, 0x6443, index, first),                  # shown on the map screen
+            (6, 0x4351, b"\xC6\x6E", b"\x3E\x6E"),      # used on a door
             (0x3F, 0x45A0, b"\x83", b"\x7B")):          # found or bought
         if gb.read(bank, addr, len(old)) != old:
             raise ValueError("the small key code is not where it was expected")
         gb.write(bank, addr, new)
-    code, _ = assemble(UNLOCK, UNLOCK_AT)               # used on a door
-    gb.write(6, UNLOCK_AT, code, expect=bytes.fromhex("3E0BCDC730C0FA55CC"))
-
-
-UNLOCK_AT = 0x433B                                    # was checkAndDecKeyCount
-UNLOCK = f"""                 ; nz if Link can open a lock
-    ld a,{items.MAGIC_KEY}
-    call $1717                  ; checkTreasureObtained
-    jr c,opened
-    ld hl,$C66E                 ; wDungeonSmallKeys
-    ld a,(hl)
-    or a
-    ret z
-    dec (hl)
-    ld hl,$CBEA                 ; wStatusBarNeedsRefresh
-    set 4,(hl)
-opened:
-    or 1
-    ret
-"""
 
 
 PLATES, PLATE_ROWS = 0x6C46, (0, 16, 32, 8, 24)      # the names on the dungeon map

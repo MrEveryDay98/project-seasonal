@@ -12,6 +12,7 @@ and c = param. Whether Link has it: checkTreasureObtained with a = treasure.
 What happens out on the map (secrets, the raft, the ladder, the whirlwind) is in
 secrets.py.
 """
+import re
 from typing import NamedTuple
 
 from . import bossart, bosses, finish
@@ -36,7 +37,8 @@ BOW, BRACELET, CANDLE, EMBERS, RUPEES = 0x13, 0x16, 0x19, 0x20, 0x28
 HEARTS, HEART_CONTAINER, POTION, SMALL_KEY = 0x29, 0x2A, 0x2F, 0x30
 COMPASS, MAP, TRIFORCE_PIECE = 0x32, 0x33, 0x40
 # These belonged to Seasons' own quest. Each is one flag, saved with the file.
-MAGIC_KEY, BAIT, RAFT, BOOK, LADDER, LETTER = 0x44, 0x47, 0x4B, 0x4C, 0x4E, 0x54
+MAGIC_KEY, RAFT, BOOK, LADDER, LETTER = 0x44, 0x4B, 0x4C, 0x4E, 0x54
+BAIT = 0x04                         # below $20, so that it can be put on a button
 BLUE_RING, RED_RING, ARROWS, SILVER_ARROWS = 0x50, 0x51, 0x53, 0x4F
 TRIFORCE_OF_POWER = 0x52
 SECOND_DOSE = 0x4D                  # comes with a red potion; using it leaves a blue one
@@ -52,7 +54,7 @@ def _items():
     item(0x01, "Wooden Sword", SWORD, 1, 0x10, 1)
     item(0x02, "White Sword", SWORD, 2, 0x11, 1, "It is twice as sharp!")
     item(0x03, "Magical Sword", SWORD, 3, 0x12, 1, "No blade is stronger!")
-    item(0x04, "Bait", BAIT, 0, 0x76, 2, "Someone hungry may want it.")
+    item(0x04, "Bait", BAIT, 0, 0x76, 2, "Some monsters love it.")
     item(0x05, "Recorder", FLUTE, 0, 0x52, 2, "Its tune calls up the wind.")
     item(0x06, "Blue Candle", CANDLE, 1, 0x48, 2, "It lights once on every screen.")
     item(0x07, "Red Candle", CANDLE, 2, 0x49, 2, "It lights as often as you like.")
@@ -73,7 +75,7 @@ def _items():
     item(0x16, "Compass", COMPASS, 0, 0x41, 2)
     item(0x17, "Map", MAP, 0, 0x40, 2)
     item(0x18, "Rupee", RUPEES, 0x01, 0x28, 0)
-    item(0x19, "Key", SMALL_KEY, 1, 0x42, 0)
+    item(0x19, "Key", SMALL_KEY, 1, 0x42, 0, "It opens one lock, wherever it is.")
     item(0x1A, "Heart Container", HEART_CONTAINER, 0x04, 0x3B, 2)
     item(0x1B, "Triforce Piece", TRIFORCE_PIECE, 0, 0x51, 2)       # param: piece 0-7
     item(0x1C, "Magical Shield", SHIELD, 2, 0x14, 2, "It stops magic, too.")
@@ -121,6 +123,9 @@ BORROWED = {"book": Art(1, "ages", (0x7A, 11, 2), SAME),
             "rod": Art(-8, "awakening", (0x2C, 0x48C0, 0x20, "a7852a1621210bd6cd9a4dedabcd0100"), SWAPPED),
             "letter": Art(-10, "awakening", (0x2C, 0x45C0, 0x40, "7c035e5d6c905f132ce4ff03d76690b4"),
                           SWAPPED)}
+# Seasons' own bait is a fish, at the end of this sheet. It goes to the same slot, because
+# the status bar only shows what is on the sheets of icons.
+FISH = (0x68, 0x48FA, 0x160)
 AGES_GFX = 0x5A8A                   # bank $3F of Ages: where each object sheet is
 TREASURES = {"book": BOOK, "bait": BAIT, "rod": ROD, "letter": LETTER}
 # The rod in Link's hand: upright, and lying in two halves with its head to the right.
@@ -181,6 +186,7 @@ def _borrow(ages, awakening):
 def _pictures(gb, nes, borrowed):
     for name, picture in ICONS.items():
         gb.write(0x1B, 0x7A20 + 32 * picture.slot, art(gb, nes, name))
+    gb.write(0x1B, 0x7A20 + 32 * BORROWED["bait"].slot, decompress(gb, *FISH)[-0x40:])
 
     def look(n, sheet, tile, palette, width, free=True):
         gb.write(0x3F, 0x66DC + 3 * n, bytes([sheet, tile, palette << 4 | width]),
@@ -259,7 +265,7 @@ class Words:
         return TEXT_BASE + self._word(entry)
 
     def add(self, group, text, number=None):
-        data = text.encode("latin-1") + b"\0"
+        data = fitted(text).encode("latin-1") + b"\0"
         for room in self.space:
             if room[1] - room[0] >= len(data):
                 break
@@ -271,6 +277,14 @@ class Words:
             (room[0] - TEXT_BASE).to_bytes(2, "little")
         room[0] += len(data)
         return n
+
+
+def fitted(text):
+    """The text (codes as the game has them), or an error if the box would cut a line."""
+    for row in re.sub("[\x09\x0C].", "", text, flags=re.S).split("\x01"):
+        if len(row) > 16:
+            raise ValueError(f"too wide for a text box: {row!r}")
+    return text
 
 
 def wrap(words, first=""):
@@ -285,7 +299,7 @@ def wrap(words, first=""):
 
 
 # Lines of the game that suit an item as they are.
-OWN_LINES = {0x01: 0x1C, 0x0F: 0x02, 0x16: 0x19, 0x17: 0x18, 0x18: 0x01, 0x19: 0x1A,
+OWN_LINES = {0x01: 0x1C, 0x0F: 0x02, 0x16: 0x19, 0x17: 0x18, 0x18: 0x01,
              0x1A: 0x16, 0x1D: 0x22, 0x1E: 0x23}
 
 
@@ -332,8 +346,8 @@ def _objects(gb, words):
 
 GETITEM = 0x4C                       # sound
 SUBSCREEN = [                        # (treasure, row and column) in the second menu page
-    (MAGIC_KEY, 0x01), (BOOK, 0x04), (LETTER, 0x07), (BAIT, 0x0A), (POTION, 0x0D),
-    (SECOND_DOSE, 0x0D),
+    (MAGIC_KEY, 0x01), (BOOK, 0x04), (LETTER, 0x07), (POTION, 0x0A),
+    (SECOND_DOSE, 0x0A),
     (RAFT, 0x31), (LADDER, 0x34), (ARROWS, 0x37), (SILVER_ARROWS, 0x37),
     (BLUE_RING, 0x3A), (RED_RING, 0x3A),
 ]
@@ -378,7 +392,7 @@ def _menu(gb, words, borrowed):
     flag(MAGIC_KEY, 0x39, BLUE, 0, 0, name("Magical Key", "It fits all."))
     flag(BOOK, *maybe("book", 0xC0, 0, 0xC1, 0), name("Book of Magic", "Fire for the Rod."))
     flag(LETTER, *maybe("letter", 0x26, ORANGE, 0x27, ORANGE), name("Letter", "For the old woman."))
-    flag(BAIT, *maybe("bait", 0xC9, BLUE, 0xCA, BLUE), name("Bait", "Fresh and tasty."))
+    flag(BAIT, *icon("bait", PALETTES["bait"] if "bait" in borrowed else BLUE), name("Bait", "Fresh and tasty."))
     flag(RAFT, *icon("raft", PALETTES["raft"]), name("Raft", "Sails from docks."))
     flag(LADDER, *icon("ladder", PALETTES["ladder"]), name("Stepladder", "Spans narrow water."))
     flag(ARROWS, *icon("arrow", PALETTES["arrow"]), name("Arrows", "For the Bow."))
@@ -455,6 +469,11 @@ ONE_RUPEE = 1                        # the game's code for the amount
 PARENTS = 0x7800                     # bank 06
 OBJECTS = 0x7900                     # bank 07
 
+# The bait lies there as long as on the NES, in frames. It has to be another item object
+# than $04, which the engine takes for something in Link's hand.
+BAIT_OBJECT, BAIT_TIME, SCENT = 0x14, 3 * 255, 0xCCF0
+KEESE = 0x7F80                      # bank 0D
+
 PARENT_CODE = f"""
 candle:
     ld e,$04
@@ -481,6 +500,22 @@ light:
     jp c,$49E7
     ld a,1
     ld ({CANDLE_USED}),a
+    ret
+
+food:
+    ld e,$04
+    ld a,(de)
+    or a
+    jp nz,$4DC7
+    ld a,($CC78)
+    or a
+    jp nz,$49E7
+    call $2AAB                  ; updateLinkDirectionFromAngle
+    call $52E2
+    ld e,1                      ; one at a time
+    ld bc,${BAIT_OBJECT:x}00
+    call $5335
+    jp c,$49E7
     ret
 
 bow:
@@ -538,6 +573,74 @@ dose:                           ; a potion has just saved Link
 """
 
 OBJECT_CODE = f"""
+bait:                           ; what Link has put down
+    ld e,$04
+    ld a,(de)
+    or a
+    jr nz,lies
+    call $497B                  ; itemLoadAttributesAndGraphics
+    call $23A5                  ; itemIncState
+    ld l,$06
+    ld (hl),$FF                 ; counter1, three times over
+    ld l,$30
+    ld (hl),{BAIT_TIME // 255}
+    ld e,$0B
+    ld a,(de)
+    ld b,a
+    ld e,$0D
+    ld a,(de)
+    ld c,a
+    push bc
+    ld hl,ahead
+    call $4A1E                  ; applyOffsetTableHL
+    call $14B5                  ; objectCheckTileCollision_allowHoles
+    pop bc
+    jr nc,laid
+    ld e,$0B                    ; no room there: at his feet
+    ld a,b
+    ld (de),a
+    ld e,$0D
+    ld a,c
+    ld (de),a
+laid:
+    xor a
+    call $49CA                  ; itemSetAnimation
+    jp $1E30                    ; objectSetVisible83
+ahead:
+    db $F0,0,0, 2,$0E,0, $10,0,0, 2,$F2,0
+lies:
+    ld h,d
+    ld l,$06
+    dec (hl)
+    jr nz,lure
+    dec (hl)
+    ld l,$30
+    dec (hl)
+    jp z,$2C29                  ; itemDelete
+lure:                           ; just what a scent seed does
+    ld l,$30
+    ld a,(hl)
+    dec a
+    jr nz,smell
+    ld l,$06
+    ld a,(hl)
+    cp $1E
+    jr nc,smell
+    ld l,$1A
+    ld a,(hl)
+    xor $80
+    ld (hl),a
+smell:
+    ld l,$0B
+    ld a,(hl)
+    ldh ($B0),a
+    ld l,$0D
+    ld a,(hl)
+    ldh ($B1),a
+    ld a,$FF
+    ld ({SCENT}),a
+    jp $4A4A                    ; itemUpdateSpeedZAndCheckHazards
+
 arrow:
     ld e,$04
     ld a,(de)
@@ -652,6 +755,9 @@ def _using(gb):
         raise ValueError("unexpected item table")
     gb.write(6, table + 2 * CANDLE, word(at["candle"]))
     gb.write(6, table + 2 * BOW, word(at["bow"]), expect=word(0x4D25))
+    gb.write(6, table + 2 * BAIT, word(at["food"]))
+    for t in (0x5508, 0x5548):                      # is used, and looks, like the candle
+        gb.write(6, t + 2 * BAIT, gb.read(6, t + 2 * CANDLE, 2))
     # Seasons' many rings make way for two.
     gb.write(6, 0x464C, assemble(f"ld b,a\n jp {at['harm']}", 0)[0], expect=b"\x47\x21\x8D\x46")
     gb.write(6, 0x46E8, b"\xCD" + word(at["dose"]) + b"\0\0", expect=b"\x3E\x2F\xCD\x02\x17")
@@ -661,6 +767,7 @@ def _using(gb):
     if gb.read(7, 0x48AA + 2 * 0x27, 2) != word(0x5CE5):
         raise ValueError("unexpected object table")
     gb.write(7, 0x48AA + 2 * ARROW, word(at["arrow"]))
+    gb.write(7, 0x48AA + 2 * BAIT_OBJECT, word(at["bait"]), expect=word(0x2C29))
     gb.write(7, 0x5B78, b"\xC3" + word(at["rod"]), expect=b"\xFE\x08\xC0\xCD\xC6\x3A")
     gb.write(7, 0x5B75, b"\0\0\0", expect=b"\xFA\xB6\xCC")
     gb.write(7, 0x5D45, b"\xCD" + word(at["beam"]) + b"\0\0\0", expect=b"\x01\x81\x07\xCD\xB1\x24")
@@ -684,6 +791,67 @@ def _using(gb):
     gb.write_free(7, lists, animations + sprites + data)
     gb.write(7, 0x6401 + 2 * ARROW, word(lists))
     gb.write(7, 0x6461 + 2 * ARROW, word(lists + 8))
+    _bait(gb)
+
+
+def _bait(gb):
+    """Its picture, and who comes for it: Octoroks, Moblins, Goriyas, Vire and Keese, as on
+    the NES. Seasons made the scent draw some others too, and never Vire and Keese."""
+    def word(a):
+        return a.to_bytes(2, "little")
+    sheet, tile, looks = gb.read(0x3F, 0x66DC + 3 * ITEMS[0x04].picture, 3)
+    gb.write(0x3F, 0x63A3 + 3 * BAIT_OBJECT, bytes([sheet, tile, looks >> 4]), expect=b"\0\0\0")
+    picture, lists = 0x7F40, 0x7FE4
+    gb.write_free(0x12, picture, bytes([2, 8, 0, 0, 0, 8, 8, 2, 0]))
+    gb.write_free(7, lists, word(lists + 4) + word(picture & 0x3FFF) + b"\x7F\0\0\xFF\xFC")
+    gb.write(7, 0x6401 + 2 * BAIT_OBJECT, word(lists))
+    gb.write(7, 0x6461 + 2 * BAIT_OBJECT, word(lists + 2))
+
+    for bank, start, end in ((0x0C, 0x4AD8, 0x4B05), (0x0C, 0x4E2A, 0x4EBF), (0x0D, 0x55C3, 0x55DE)):
+        code = gb.read(bank, start, end - start)            # Lynel, Rope, Darknut
+        i = code.find(b"\x2E\xBF\xCB\xE6")                  # set 4,(var3f)
+        if i < 0:
+            raise ValueError("an enemy is not as expected")
+        gb.write(bank, start + i + 2, b"\0\0")
+
+    # Keese choose a direction now and then. While there is bait, it is that of the bait.
+    code, at = assemble(f"""
+    rests:                      ; b = angle, c = how long
+        call $434F              ; ecom_randomBitwiseAndBCE
+        push bc
+        call smell
+        ld a,b
+        pop bc
+        jr nc,done
+        ld b,a
+        jr done
+    flies:                      ; c = angle, if b is 0
+        call $434F
+        push bc
+        call smell
+        ld a,b
+        pop bc
+        jr nc,done
+        ld c,a
+    done:
+        xor a
+        ret
+    smell:                      ; carry: b = the way to the bait
+        ld a,({SCENT})
+        or a
+        ret z
+        ldh a,($B0)
+        ld b,a
+        ldh a,($B1)
+        ld c,a
+        call $1E62              ; objectGetRelativeAngle
+        ld b,a
+        scf
+        ret""", KEESE)
+    gb.write_free(0x0D, KEESE, code)
+    for start, label in (0x4778, "rests"), (0x4799, "flies"):
+        i = gb.read(0x0D, start, 0x21).index(b"\xCD\x4F\x43")
+        gb.write(0x0D, start + i, b"\xCD" + word(at[label]))
 
 
 def _locks(gb):

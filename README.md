@@ -46,7 +46,7 @@ Add `--quest 2` for the second quest.
     python -m pytest                              # no ROM needed
     python tools/crosscheck_6502.py path/to/nes.nes   # needs py65
     python tools/playtest.py build/seasonal.gbc       # needs pyboy, pillow
-    python tools/check_caves.py path/to/nes.nes build/seasonal.gbc doors   # or wares
+    python tools/check_caves.py path/to/nes.nes build/seasonal.gbc doors   # or wares, keys
     python tools/check_secrets.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc   # items, secrets, crossings
     python tools/check_foes.py path/to/nes.nes build/seasonal.gbc   # fights every dungeon monster
     python tools/check_dungeons.py path/to/nes.nes build/seasonal.gbc   # every room of every level

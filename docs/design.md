@@ -192,14 +192,15 @@ hand out the same things. Better kinds are never replaced by worse ones.
 
 | NES item | Here |
 |---|---|
-| swords, shields, boomerangs, bombs, rod, bracelet, recorder, letter, keys, map, compass, rupees, hearts | the Seasons item nearest to it |
+| swords, shields, boomerangs, bombs, rod, bracelet, recorder, letter, map, compass, rupees, hearts | the Seasons item nearest to it |
 | candle | throws one flame, an ember seed's: blue once a screen, red as often as you like. Needs no seeds and opens no seed menu |
 | bow and arrows | an arrow costs a rupee and needs both bow and arrows; silver ones do twice the harm |
 | rod | swings, and shoots a beam; with the book the beam burns where it hits |
 | rings | half and a quarter of the harm, and a blue or red tunic. They are worn at once; the ring menu is not used |
 | potions | save Link once or twice when his hearts run out, like Seasons' own potion, instead of being drunk from the menu |
+| keys | one count for all levels, so a key from a shop opens any lock |
 | magical key | opens locked doors and uses up no small keys (hook at 06:433B) |
-| meat | only feeds the hungry Goriya; monsters do not come for it |
+| bait | lies on the ground for 765 frames, one at a time, and draws Octoroks, Moblins, Goriyas, Vire and Keese. It is only used up by the hungry Goriya |
 | raft, ladder, book, silver arrows and others without a counterpart | treasure flags that Seasons leaves unused, saved with the file |
 | Triforce pieces | Seasons' essences, in the menu too |
 
@@ -214,8 +215,14 @@ hand out the same things. Better kinds are never replaced by worse ones.
 - The third page of the menu showed essences, the season and pieces of heart. Now it has
   the Triforce and "save".
 - Words replace lines of Seasons that this game never shows (`UNUSED`), in their space.
-- Code: banks $06 (from $7800: candle, bow, rings, potions) and $07 (from $7900: arrow,
-  rod's beam, book). An arrow is item $28.
+- Code: banks $06 (from $7800: candle, bait, bow, rings, potions) and $07 (from $7900:
+  bait, arrow, rod's beam, book). An arrow is item $28; the bait is treasure $04 and,
+  lying down, item $14.
+- The bait does what a scent seed does: it sets `wScentSeedActive` and its place each frame.
+  Lynels, Ropes and Darknuts would come for that too, so they no longer do; Keese (hooks to
+  0D:7F80) and Vire now turn towards it. On the NES black Keese do not come. Here all Keese
+  are the same monster, and do.
+- `fitted` stops the build if a line of our text is wider than the box.
 - Gasha seeds, the ring menu, tree seeds, Maple and seasons are never given or called.
 
 ## Secrets and ways across (`seasonal/secrets.py`)
@@ -240,7 +247,8 @@ hand out the same things. Better kinds are never replaced by worse ones.
   frame (05:54AB), a square is broken (06:472A), the recorder ends (06:4D08). State is in
   $C580-$C58C, which is not saved. Our objects are interaction $15.
 - `tools/check_secrets.py` opens every secret with its item, comes back, and goes in. It
-  also tries each crossing, maze, the wind and what every item does.
+  also tries each crossing, maze, the wind and what every item does, who comes for the bait,
+  and what a saved game keeps.
 
 ## Caves
 
@@ -261,11 +269,11 @@ hand out the same things. Better kinds are never replaced by worse ones.
   digits, drawn above the ware. Amounts the game has no code for replace unused ones.
 - Taken gifts are remembered by the room flag; the door repair charge is too. The
   money game and the advice allow one pick a visit (bit 6 of `wInShop`).
-- Differences from the NES: keys are not sold, because a key belongs to one level in
-  this engine. The money game does not turn over the other two rupees.
+- A difference from the NES: the money game does not turn over the other two rupees.
 - The engine takes two doors side by side for one wide door. Link often comes out just
   right of a secret, so metatiles $E8 and $E7 are left out of that rule.
-- `tools/check_caves.py` walks through every cave and tries one of each kind.
+- `tools/check_caves.py` walks through every cave, tries one of each kind, and takes a bought
+  key through a saved game to a level's door.
 
 ## Map screen
 

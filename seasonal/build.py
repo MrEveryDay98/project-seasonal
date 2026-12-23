@@ -4,8 +4,8 @@ The NES overworld takes over Seasons' room group 4 (rooms $00-$7F). It has large
 rooms, and every per-room table is indexed by group, so the original contents of
 those rooms can be blanked in place. New data goes into banks $40 and up.
 """
-from . import (bossart, caves, dungeons, enemies, foes, items, mapscreen, neslook, options, secrets,
-               shield, stab, story, title)
+from . import (bossart, caves, dungeons, enemies, foes, items, mapscreen, neslook, nessprites,
+               options, secrets, shield, stab, story, title)
 from . import settings as settings_screen
 from .caves import write_layouts
 from .gbrom import GbRom
@@ -53,6 +53,7 @@ def build(world, seasons_path, boss_art=None, settings=None):
     story.install(gb, world.rom)
     title.install(gb, world.rom)
     neslook.install(gb, world, ts, levels)
+    nessprites.install(gb, world, dungeons.monsters(world))
     _new_game(gb)
     return gb.finish("SEASONAL"), ts
 

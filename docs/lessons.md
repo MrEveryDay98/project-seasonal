@@ -187,6 +187,7 @@ The first three were in ROMs already given to the user, after every check had pa
 | Symptom | Cause | Lesson |
 | --- | --- | --- |
 | On a real console, a saved game came up in the wrong quest's rooms, with Link stuck in a wall | The second quest lay in banks above `$FF`. That takes the ninth bit of the bank number, which hardly any game ever set, and the flash cartridge seems to get it wrong: forcing that bit in an emulator gave exactly what the user saw | Stay within what the original games used: 4 MB, banks `$00-$FF`. Emulators do not show what a flash cartridge does with the rest |
+| On a real console, the game broke off in the middle of a fight with "can be played only on Game Boy Color" | Not found yet. The message only says that the program ran into the start of the ROM: the start of *Seasons* finds no console number there and takes the console for an old one. Hours of simulated fights, also from the player's own save, never did it | Have a crash report from the first build that leaves the emulator: stack, bank, room, monsters, and a sum of the ROM, on a screen that can be photographed (`seasonal/crash.py`) |
 | Now and then a boss could not be beaten | A head's setup code called other routines, then used `b` and `h` as if they still held their old values. Rarely, the head came loose before the fight | List what each call changes. Search all similar code for the same pattern |
 | Opened chests stood in rooms after an item was taken (20 rooms in the first quest) | The engine's own chest list still applied to our room numbers | Go back into rooms after changing them, and compare again |
 | Blows and rupees were now and then silent | Sounds share channels, and the engine drops one that ranks below what is playing. The sword's beam held the channel for a second | Every sound had been tested alone. Test them on top of each other |
@@ -224,7 +225,7 @@ The user knew both games well, and their memory was often better evidence than a
 
 ## Not tested yet
 
-- [ ] A real Game Boy Color with a flash cartridge (a first try found the ninth-bit bug above; the fix is not confirmed there yet)
+- [ ] A real Game Boy Color with a flash cartridge (a first try found the ninth-bit bug above; the fix is not confirmed there yet; a crash seen there is not explained)
 - [ ] A person playing either quest from start to finish (the script removes ordinary monsters and heals Link, so it says nothing about difficulty)
 - [ ] Music and sounds judged by ear
 - [ ] Save files made with older builds

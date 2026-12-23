@@ -67,6 +67,13 @@ Other commands inspect the NES data:
 
 Add `--quest 2` for the second quest. `build` always makes both.
 
+## If the game crashes
+
+Instead of starting over it shows a blue screen full of numbers. Wait some 20 seconds, until its
+first line says `ROM OK` or `ROM BAD`, and take a photo: the numbers tell where the fault is.
+`ROM BAD` means that the cartridge does not hold the file as it was built, so copy it again.
+START begins again. `seasonal/crash.py` explains the lines.
+
 ## Tests
 
     python -m pytest                              # no ROM needed
@@ -88,6 +95,7 @@ Those that play the game look at the first quest; put `QUEST=2` before them for 
     python tools/check_options.py build/seasonal.gbc  # the settings
     python tools/check_shield.py build/seasonal.gbc   # what the shield stops, and from where
     python tools/check_saves.py build/seasonal.gbc    # saved games, with the power turned off
+    python tools/check_crash.py build/seasonal.gbc    # what a crashed game shows
     python tools/world_map.py path/to/nes.nes build/seasonal.gbc world.png   # the overworld with its monsters
     python tools/check_look.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc   # the NES look
     python tools/check_sound.py path/to/nes.nes build/seasonal.gbc   # music and sounds; needs py65

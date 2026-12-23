@@ -6,7 +6,7 @@ Loads every overworld screen, cave and room of the levels in PyBoy and draws wha
 video memory. Overworld squares must equal the NES map except where our map differs on
 purpose; in the levels the floor and the walls must be the NES's; and no tile that came
 from Seasons may be left anywhere. The parts, all if none is named: overworld, levels,
-caves; secrets, where every secret is opened with what Link would use, and what appears
+caves; doors, the levels with everything open; secrets, where every secret is opened with what Link would use, and what appears
 must be the NES's as well; menus, a walk through every other screen in both looks, where
 none of the shapes that Seasons shows there may be seen in the other. Exits non-zero if
 something is wrong.
@@ -29,7 +29,7 @@ from seasonal.tileset import DROP, FIRST_CAVE, ROWS, Tileset, W
 from seasonal.world import World
 
 SETTLE = 40
-PARTS = [a for a in sys.argv[1:] if a in ("overworld", "levels", "caves", "secrets", "menus")]
+PARTS = [a for a in sys.argv[1:] if a in ("overworld", "levels", "doors", "caves", "secrets", "menus")]
 
 
 class Screen:
@@ -167,6 +167,27 @@ def check_levels(game, world, levels, out):
         for level, rooms in pictures.items():
             sheet(rooms, 16, os.path.join(out, f"level{level}.png"))
     print(f"levels: {same} squares of the floors compared in {len(levels.layouts)} rooms")
+    return wrong
+
+
+def check_doors(game, world, levels, out):
+    """The levels once more, with nobody in them and everything open that can be."""
+    m, wrong, pictures = game.gb.memory, [], {}
+    for group, r in sorted(set(levels.layouts) - set(levels.cellars)):
+        level = levels.level_of[group, r]
+        m[(0xC900 if group == 4 else 0xCA00) + r] |= 0x8F     # keys and bombs used, all beaten
+        go(game, group, r, 0x98, 0x38)
+        for a in range(0xD080, 0xE080, 0x100):
+            m[a:a + 0x40] = [0] * 0x40
+        m[0xCCBA] = 0xFF                   # what the shutters wait for
+        game.gb.tick(90, True)
+        screen = Screen(game.gb)
+        pictures.setdefault(level, {})[r & 15, r >> 4 & 7] = screen.picture(2 * W, 2 * ROWS)
+        wrong += [f"Level {level} room {r & 0x7F:02x}, open: {left}" for left in leftovers(screen, world, W, ROWS)]
+    if out:
+        for level, rooms in pictures.items():
+            sheet(rooms, 16, os.path.join(out, f"level{level}_open.png"))
+    print(f"doors: {sum(map(len, pictures.values()))} rooms with all of them open")
     return wrong
 
 
@@ -392,6 +413,7 @@ def main():
     wrong = []
     for part, check in (("overworld", lambda: check_overworld(game, world, ts, out)),
                         ("levels", lambda: check_levels(game, world, dungeons.Levels(world), out)),
+                        ("doors", lambda: check_doors(game, world, dungeons.Levels(world), out)),
                         ("caves", lambda: check_caves(game, world, out)),
                         ("secrets", lambda: check_secrets((nes, seasons, rom), out)),
                         ("menus", lambda: check_menus(rom, world, out))):

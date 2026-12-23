@@ -3,15 +3,16 @@ import json
 import os
 import sys
 
-from . import render, width
+from . import build, render, width
 from .nesrom import NesRom, RomError
 from .world import COLS, World
 
 
 def main():
     ap = argparse.ArgumentParser(prog="python -m seasonal")
-    ap.add_argument("command", choices=["extract", "render", "width"])
+    ap.add_argument("command", choices=["extract", "render", "width", "build"])
     ap.add_argument("nes_rom")
+    ap.add_argument("seasons_rom", nargs="?", help="needed for build")
     ap.add_argument("--quest", type=int, choices=[1, 2], default=1)
     ap.add_argument("--out", default="build")
     args = ap.parse_args()
@@ -24,7 +25,18 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     base = os.path.join(args.out, f"q{args.quest}")
 
-    if args.command == "extract":
+    if args.command == "build":
+        if not args.seasons_rom:
+            ap.error("build needs both ROMs: NES first, then Seasons")
+        try:
+            data, ts = build.build(world, args.seasons_rom)
+        except (OSError, ValueError) as e:
+            sys.exit(f"error: {e}")
+        with open(os.path.join(args.out, "seasonal.gbc"), "wb") as f:
+            f.write(data)
+        print(f"wrote {args.out}/seasonal.gbc "
+              f"({len(ts.metatiles)} metatiles, {len(ts.custom)} custom tiles)")
+    elif args.command == "extract":
         data = dict(quest=args.quest,
                     overworld=[world.overworld_room(r) for r in range(0x80)],
                     caves=[world.cave_layout(n) for n in range(3)],

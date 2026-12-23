@@ -46,11 +46,26 @@ for Patra or Lanmola, which will need writing.
 Quest 2 keeps some dungeons in swapped slots (slot 2 is shown as Level 3, and
 so on). Cave indexes refer to slots; use `level_number` for display.
 
+## How the overworld gets into Seasons
+
+- NES rooms $00-$7F replace room group 4, which uses the engine's large rooms.
+  The original group's warps, objects, signs and tile changes are blanked.
+- Layouts use the game's own compression, in new bank $40.
+- One tileset covers the whole map. A small hook in bank 0 loads its metatiles
+  from bank $41, because the game's own tables share compressed data.
+- Metatile ids matter: the engine gives some ids behaviour (diggable, cuttable,
+  water, warp). `tileset.py` picks ids from pools by what the square should do.
+- Cliffs, ground, water and boulders use Seasons art. Trees, statues, graves,
+  bridges and ladders are converted from the NES ROM at build time.
+- Water and trees are plain walls for now, so the flippers, raft and candle will
+  need them changed.
+- The map screen is blank: it still expects Seasons' maps.
+
 ## Next
 
-1. Map NES squares to Seasons tiles and collisions.
-2. Insert the start screen and its neighbours into Seasons and walk around.
-3. Sword cave, then the route to Level 1, then Level 1 through Aquamentus.
+1. Sword cave: open the cave mouth, the cave room, the old man, the sword.
+2. Overworld enemies on the route to Level 1.
+3. Level 1 through Aquamentus.
 
 ## Sources
 

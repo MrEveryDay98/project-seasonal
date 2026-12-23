@@ -1,0 +1,121 @@
+"""Drive the built ROM in PyBoy: start a new game and walk between rooms.
+
+    python tools/playtest.py build/seasonal.gbc [screenshot.png]
+
+Needs `pip install pyboy pillow`. Exits non-zero if a check fails.
+"""
+import os
+import shutil
+import sys
+import tempfile
+
+from PIL import Image
+from pyboy import PyBoy
+
+GROUP, ROOM, LINK_Y, LINK_X = 0xCC49, 0xCC4C, 0xD00B, 0xD00D
+LAYOUT, COLLISION, HEALTH = 0xCF00, 0xCE00, 0xC6A2
+
+
+class Game:
+    def __init__(self, rom):
+        self.dir = tempfile.mkdtemp()
+        path = os.path.join(self.dir, "rom.gbc")
+        shutil.copy(rom, path)
+        # The game waits on the sound hardware, so sound must be emulated.
+        self.gb = PyBoy(path, window="null", cgb=True, sound_emulated=True)
+        self.gb.set_emulation_speed(0)
+        self.shots = []
+
+    def close(self):
+        self.gb.stop(save=False)
+        shutil.rmtree(self.dir)
+
+    def press(self, button, hold=4, wait=30):
+        self.gb.button_press(button)
+        self.gb.tick(hold, True)
+        self.gb.button_release(button)
+        self.gb.tick(wait, True)
+
+    def new_game(self):
+        self.gb.tick(300, True)
+        self.press("start", wait=60)
+        self.press("start", wait=60)
+        self.press("start", wait=60)
+        self.press("a", wait=60)     # file 1
+        self.press("a", wait=60)     # new game
+        self.press("a", wait=30)     # one letter
+        self.press("start", wait=30)  # jump to OK
+        self.press("a", wait=90)
+        self.press("a", wait=60)     # text speed
+        self.press("a", wait=400)    # start
+
+    @property
+    def state(self):
+        m = self.gb.memory
+        # WRAM bank 1 is the normal one between frames.
+        return m[GROUP], m[ROOM], m[LINK_Y], m[LINK_X]
+
+    def place(self, y, x):
+        self.gb.memory[LINK_Y] = y
+        self.gb.memory[LINK_X] = x
+        self.gb.tick(20, True)
+
+    def layout(self):
+        return bytes(self.gb.memory[LAYOUT:LAYOUT + 0xB0])
+
+    def solid(self, y, x):
+        return self.gb.memory[COLLISION + (y >> 4) * 16 + (x >> 4)] != 0
+
+    def shot(self):
+        self.shots.append(self.gb.screen.image.convert("RGB").copy())
+
+    def save_shots(self, path, columns=4, scale=2):
+        rows = (len(self.shots) + columns - 1) // columns
+        im = Image.new("RGB", (160 * columns, 144 * rows))
+        for i, s in enumerate(self.shots):
+            im.paste(s, (i % columns * 160, i // columns * 144))
+        im.resize((im.width * scale, im.height * scale), 0).save(path)
+
+
+def main():
+    g = Game(sys.argv[1])
+    failures = 0
+
+    def check(what, ok):
+        nonlocal failures
+        failures += not ok
+        print(("ok    " if ok else "FAIL  ") + what)
+
+    g.new_game()
+    g.shot()
+    group, room, y, x = g.state
+    check(f"new game starts in room 77 (got {group}:{room:02x} at {y:02x},{x:02x})",
+          (group, room) == (4, 0x77))
+    # Leave each way along an open row or column, then come back.
+    back = dict(up="down", down="up", left="right", right="left")
+    step = dict(up=-16, down=16, left=-1, right=1)
+    for d in ("left", "right", "up"):
+        home = g.state[1]
+        lines = [i * 16 + 8 for i in (range(11) if d in ("left", "right") else range(15))
+                 if not any(g.solid(*((i * 16 + 8, c) if d in ("left", "right") else (c, i * 16 + 8)))
+                            for c in ([24, 8] if d in ("left", "up") else
+                                      [0xD8, 0xE8] if d == "right" else [0x98, 0xA8]))]
+        if not lines:
+            check(f"found an exit {d}", False)
+            continue
+        line = lines[len(lines) // 2]
+        near = {"left": (line, 24), "right": (line, 0xD8), "up": (24, line)}[d]
+        g.place(*near)
+        g.shot()
+        for way, want in ((d, home + step[d]), (back[d], home)):
+            g.press(way, hold=60, wait=60)
+            g.shot()
+            check(f"walk {way} into room {want:02x} (got {g.state[1]:02x})", g.state[1] == want)
+    if len(sys.argv) > 2:
+        g.save_shots(sys.argv[2])
+    g.close()
+    sys.exit(bool(failures))
+
+
+if __name__ == "__main__":
+    main()

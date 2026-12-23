@@ -255,6 +255,8 @@ class World:
         info = self.levels[level]
         start = info[0x2F]
         cellars = [c for c in info[0x34:0x3E] if c < 0x80]
+        if level == 3:                     # the game's own code has this one
+            cellars.append(0x0F)
         step = dict(N=-16, S=16, W=-1, E=1)
         seen, todo = set(), [start]
         while todo:

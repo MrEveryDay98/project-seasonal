@@ -38,7 +38,7 @@ class GbRom:
     def write_free(self, bank, addr, data):
         """Write to space that the original game leaves as filler."""
         old = self.read(bank, addr, len(data))
-        if set(old) - {self.data[self.offset(bank, 0x7FFF if bank else 0x3FFF)]}:
+        if set(old) - {bank}:                 # the filler is the bank's number
             raise ValueError(f"{bank:02x}:{addr:04x} is not free")
         self.write(bank, addr, data)
 

@@ -14,7 +14,7 @@ import textwrap
 from . import items
 from .asm import assemble
 from .items import ITEMS
-from .tileset import DOORS, DROP, FIRST_CAVE, ROWS, compress_layouts
+from .tileset import DOORS, DROP, FIRST_CAVE, ROWS, STAIRS as OPENED_STAIRS, compress_layouts
 
 GROUP, OVERWORLD_GROUP = 5, 4
 LAYOUT_BANK = 0x43
@@ -97,11 +97,12 @@ def game_text(line):
     return "\x01".join(textwrap.wrap(text, 16)).encode("ascii")
 
 
-def write_layouts(gb, group, bank, dictionary, streams):
-    """Point one of the game's large-room layout groups at our own data."""
+def write_layouts(gb, group, bank, dictionary, streams, first=0):
+    """Point one of the game's large-room layout groups at our own data, which
+    starts with room `first`."""
     base = 0x4000 + 0x1000 + 0x200
     table, data = bytearray(0x200), bytearray()
-    for r, s in enumerate(streams):
+    for r, s in enumerate(streams, first):
         table[r * 2:r * 2 + 2] = ptr(0x200 + len(data))
         data += s
     blob = dictionary + table + data
@@ -511,7 +512,7 @@ class Cast:
         ways += f"go:\n ld c,a\n ld e,${CODE_BANK:x}\n jp $008A\n"
         # Link often comes out right beside a door. The game would take the two squares
         # for one wide door, and not let him in again until he had walked away.
-        ways += f"single:\n cp ${DOORS[0]:x}\n ret z\n jp $60E2"      # checkTileIsWarpTile
+        ways += f"single:\n cp ${DOORS[0]:x}\n ret z\n cp ${OPENED_STAIRS:x}\n ret z\n jp $60E2"      # checkTileIsWarpTile
         code, self.calls = assemble(ways, TRAMPOLINE)
         self.gb.write_free(0, TRAMPOLINE, code)
         self.gb.write(1, 0x60C3, b"\xCD" + ptr(self.calls["single"]), expect=b"\xCD\xE2\x60")

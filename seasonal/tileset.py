@@ -72,12 +72,13 @@ FACE_ROWS = 1                  # how tall every cliff face is, in squares
 
 # The engine's ids for cave mouths: walking up into one triggers a warp. Its upper
 # half is solid. The first is the plain hole in the rock, in every region's table.
-DOORS, DOOR_COLLISION = (0xE8, 0xEA, 0xE9, 0xED), 0x0C
+DOORS, DOOR_COLLISION = (0xE8, 0xEA, 0xE9, 0xED, 0xE6, 0xE7, 0xEE, 0xEF), 0x0C
 
 # Ids the engine gives a meaning to. Water: thrown things sink and river Zoras come
 # up in it. Gravestone: a Ghini comes out when Link pushes it.
 WATER_IDS, GRAVE_ID = (0xFD, 0xFA), 0xD5
 
+STAIRS = 0xE7                  # stairs in the ground, for secrets that open later
 FIRST_CAVE = 0x10              # NES cave numbers below this are the levels
 FALLS_FOOT = 0x0F              # the NES lets Link step in here; one hides a cave
 
@@ -115,13 +116,17 @@ class Tileset:
         self.nes = [list(row) for row in self.map]
         self.doors = {(x, y) for y in range(8 * ROWS) for x in range(16 * W)
                       if self.map[y][x] in (CAVE, FALLS_FOOT)
-                      and self.rooms[self.room_at(x, y)]["cave"] >= FIRST_CAVE}
+                      and self.rooms[self.room_at(x, y)]["cave"]}
         self.secret = {(r % 16 * W + x - DROP - 1, r // 16 * ROWS + y): kind
                        for r in range(0x80) for x, y, kind in self.rooms[r]["special"]}
         self._close_sides()
         self._square_corners()
         self.regions = [self._region(r) for r in range(0x80)]
         self._decorate()
+        for r in range(0x80):          # a marked rock slides over one patch of bare soil
+            for x, y in self._bare(r):
+                self.map[y][x] = self.nes[y][x]
+                self.patch.add((x, y))
         self._classify()
         # One metatile table per region; tile graphics are shared by all.
         self.metatiles = [{} for _ in REGION_PALETTES]
@@ -131,6 +136,7 @@ class Tileset:
         for table, collision in zip(self.metatiles, self.collision):
             table[True, False, tuple(self.whole("main", DOORS[0]))] = DOORS[0]
             collision[DOORS[0]] = DOOR_COLLISION
+            table[True, False, tuple(self.whole("main", STAIRS))] = STAIRS
         self.layouts = [self._room(r) for r in range(0x80)]
         self._assign_slots()
 
@@ -138,6 +144,29 @@ class Tileset:
 
     def _open(self, x, y):
         return (x, y) in self.doors or self.at(x, y) in WALKABLE
+
+    def reveal(self, room):
+        """Where in our rooms a screen's secret appears. The NES puts two stairs in the
+        middle of a cliff or a wood; ours are on the nearest ground beside it."""
+        kind, (x, y), _ = self.world.entrance(room)
+        x -= DROP + 1
+        ox, oy = room % 16 * W, room // 16 * ROWS
+        if kind == "push rock" and self.nes[oy + y][ox + x] not in GROUNDS:
+            x, y = next((a, b) for a, b in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1))
+                        if self.nes[oy + b][ox + a] in GROUNDS)
+        return x, y
+
+    def _bare(self, room):
+        entrance = self.world.entrance(room)
+        if not entrance or entrance[0] != "push rock":
+            return
+        ox, oy = room % 16 * W, room // 16 * ROWS
+        x, y = self.reveal(room)
+        yield ox + x, oy + y
+        for (x, y), kind in self.secret.items():
+            if kind == "push rock" and self.room_at(x, y) == room:
+                yield x, y - 1
+                yield x, y + 1
 
     def _close_sides(self):
         """Put back side walls that were lost with the dropped column.
@@ -501,14 +530,7 @@ class Tileset:
 
     def walkable(self, x, y):
         """Whether a square ends up open in the game."""
-        if self._false_wall(x, y):
-            return True
-        # An exit into something solid would trap Link. What is left of these after
-        # _square_corners: the raft docks, and the stairs out of the Lost Hills,
-        # whose screens do not loop yet.
-        return self._open(x, y) and all(
-            self.at(a, b) is None or self.room_at(a, b) == self.room_at(x, y) or self._leads(a, b)
-            for a, b in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))
+        return self._leads(x, y)
 
     def _square(self, x, y):
         """(can walk, can dig, four quarters)"""

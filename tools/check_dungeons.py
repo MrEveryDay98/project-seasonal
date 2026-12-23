@@ -1,0 +1,507 @@
+"""Check the nine levels in the built ROM against the NES maps.
+
+    python tools/check_dungeons.py nes.nes build/seasonal.gbc [pictures.png] [--level N]
+
+Enters every room, compares its walls, doors and floor with the NES room, walks
+through every open door, takes every item, pushes every loose block, uses every
+staircase, crosses water and lava with the ladder, and goes in and out of every level; then plays
+Level 1 from its door on the overworld to its piece of the Triforce. Monsters are
+removed instead of fought. Runs on all processors. Exits non-zero if a check fails.
+"""
+import multiprocessing
+import os
+import sys
+
+sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
+from playtest import COLLISION, HEALTH, ITEM_B, TEXT_ACTIVE, Game  # noqa: E402
+from seasonal.dungeons import (BLOCK_DOOR, BLOCK_STAIRS, CELLAR_ITEM_AT, DOOR_AT, GANON,  # noqa: E402
+                               LADDERS, MOAT, NOTHING, SIDES, STEP, TRIFORCE, Levels, fit, person)
+from seasonal.items import BAIT, ITEMS, LADDER, MAGIC_KEY  # noqa: E402
+from seasonal.nesrom import NesRom  # noqa: E402
+from seasonal.tileset import DOORS  # noqa: E402
+from seasonal.world import World  # noqa: E402
+
+BUTTON = dict(N="up", E="right", S="down", W="left")
+NEAR = dict(N=(0x1C, 0x78), E=(0x58, 0xD8), S=(0x90, 0x78), W=(0x58, 0x18))
+ENEMIES = 0xCC30
+SOLID = {0xB0, 0x94, 0xB4, 0xF4}           # first tile of blocks, statues and water
+BOSSES = {*range(0x31, 0x3F), *range(0x41, 0x4A)} - {0x35, 0x36, 0x37}
+OWNED, KEYS, RUPEES, MAX_BOMBS, CANDLE_LEVEL, PIECES = 0xC692, 0xC66E, 0xC6A5, 0xC6AB, 0xC6AE, 0xC6BB
+DARKNESS = 0xC4AE                         # how far the picture is faded
+PARTS = 8                                  # processes for the rooms
+
+
+class Dungeon(Game):
+    def __init__(self, rom, levels):
+        super().__init__(rom)
+        self.levels, self.failures, self.seen = levels, [], 0
+        self.new_game()
+
+    def check(self, what, ok):
+        self.seen += 1
+        if not ok:
+            self.failures.append(f"{what} (at {self.state[0]}:{self.state[1]:02x}, "
+                                 f"{self.state[2]:02x},{self.state[3]:02x})")
+        return ok
+
+    def enter(self, group, room):
+        """Appear in a room, away from its stairs and from anyone who talks."""
+        self.heal()
+        position = 0x57
+        if (key := (group, room)) in self.levels.layouts and key in self.levels.rooms:
+            grid = self.levels.layouts[key]
+            position = min((p for p in range(0x11, 0x9E) if p & 15 in range(1, 14) and grid[p] == 0xA0),
+                           key=lambda p: abs((p >> 4) - 8) + abs((p & 15) - 7))
+        for i, v in enumerate((0x80 | group, room, 0, position, 3)):
+            self.gb.memory[0xCC63 + i] = v
+        self.gb.tick(110, True)
+
+    def clear(self, wait=80):
+        """Take the monsters away and let the room notice."""
+        m = self.gb.memory
+        for a in range(0xD080, 0xE080, 0x100):
+            for i in range(0x40):
+                m[a + i] = 0
+        m[ENEMIES] = 0
+        self.gb.tick(wait, True)
+
+    def close_text(self):
+        for _ in range(15):
+            if not self.gb.memory[TEXT_ACTIVE]:
+                return
+            self.gb.tick(30, True)
+            self.press("a", wait=15)
+
+    def go(self, side, hold=50):
+        self.heal()
+        self.place(*NEAR[side])
+        self.press(BUTTON[side], hold=hold, wait=50)
+
+    def flags(self):
+        return self.gb.memory[0xC500 + (self.state[0] & ~2) * 0x100 + self.state[1]]
+
+    def take_item(self, key):
+        self.clear()
+        self.heal()
+        self.place(*self.levels.item_at(key))
+        self.gb.tick(40, True)
+        self.close_text()
+        return bool(self.flags() & 0x20)
+
+
+def ways(grid, starts, solid, ditch):
+    """What can be reached from each start, with the ladder over single squares of ditch."""
+    def reach(at):
+        seen, todo = set(), [at]
+        while todo:
+            x, y = p = todo.pop()
+            if p in seen:
+                continue
+            seen.add(p)
+            for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
+                for n in (1, 2):
+                    q = x + dx * n, y + dy * n
+                    if not (0 <= q[1] < len(grid) and 0 <= q[0] < len(grid[0])):
+                        break
+                    if grid[q[1]][q[0]] in ditch and n == 1:
+                        continue
+                    if grid[q[1]][q[0]] not in solid and grid[q[1]][q[0]] not in ditch:
+                        todo.append(q)
+                    break
+        return seen
+    return [[b in reach(a) for b in starts] for a in starts]
+
+
+def check_ways(g, key):
+    """The same doors must lead to the same doors as on the NES, blocks in place."""
+    levels = g.levels
+    room, grid = levels.rooms[key], levels.layouts[key]
+    ours = [grid[y * 16 + 1:y * 16 + 14] for y in range(1, 10)]
+    theirs = [[t[0] for t in row] for row in room["grid"]]
+    sides = [s for s in SIDES if room["doors"][s] != "wall"]
+    at = dict(N=(6, 0), E=(12, 4), S=(6, 8), W=(0, 4))
+    nes = dict(N=(5, 0), E=(11, 3), S=(5, 6), W=(0, 3))
+    ditch = {0xFD, 0x61, 0x62, 0x63, 0x64, 0x65}
+    g.check(f"Level {levels.level_of[key]} room {room['room']:02x}: the ways between the doors",
+            ways(ours, [at[s] for s in sides], {0x1D, 0x1C, 0x26, 8, 9}, ditch)
+            == ways(theirs, [nes[s] for s in sides], {0xB0, 0x94, 0xB4}, {0xF4}))
+
+
+def check_room(g, key):
+    levels, m = g.levels, g.gb.memory
+    room, start = levels.rooms[key], key in levels.start.values()
+    name = f"Level {levels.level_of[key]} room {room['room']:02x}"
+    g.enter(*key)
+    if not g.check(f"{name}: can be entered", g.state[:2] == key):
+        return
+    # Walls and doors. Shutters may have opened already.
+    for n, side in enumerate(SIDES):
+        x, y = DOOR_AT[side]
+        kind, tile = levels.doors_of(key)[side], m[0xCF00 + y * 16 + x]
+        want = dict(open={0xA0}, wall={0xB0 + n}, bombable={0x30 + n}, key={0x70 + n},
+                    shutter={0x78 + n, 0xA0})
+        want["key 2"] = want["key"]
+        if not (start and side == "S"):
+            g.check(f"{name}: {kind} {side} is tile {tile:02x}", tile in want[kind])
+    check_ways(g, key)
+    # The floor: every NES square, wherever it went.
+    xs, ys = fit(room["grid"])
+    skip = {(6, 8), (7, 8), (8, 8), (6, 9), (7, 9), (8, 9)} if start else set()
+    skip.add(levels.places[key].get("block"))
+    for j, y in enumerate(ys, 1):
+        for i, x in enumerate(xs, 1):
+            if (i, j) not in skip and m[0xCF00 + j * 16 + i] not in (8, 9):      # torches
+                solid = m[COLLISION + j * 16 + i] in (0x0F, 0x10)
+                g.check(f"{name}: square {i},{j}", solid == (room["grid"][y][x][0] in SOLID))
+    if set(room["monsters"]) & BOSSES:     # their death sets the flag that brings out stairs
+        g.check(f"{name}: nothing for a dying boss to open",
+                not set(levels.layouts[key]) & {0x1E, 0x40, 0x41, 0x42, 0x43, 0x8D})
+    if GANON in room["monsters"]:
+        g.check(f"{name}: dark", m[DARKNESS])
+        g.gb.tick(150, True)
+        g.check(f"{name}: then lit for the fight", not m[DARKNESS])
+    g.close_text()
+    if room["item"] in ITEMS and room["item"] not in (NOTHING, TRIFORCE):
+        g.check(f"{name}: item {room['item']:02x}", g.take_item(key) or g.take_item(key))
+    if "block" in levels.places[key]:
+        check_block(g, key, name)
+    check_ditch(g, key, name)
+    for side in SIDES:
+        if levels.doors_of(key)[side] != "open" or start and side == "S":
+            continue
+        for _ in range(3):             # a monster may push Link off his way
+            g.enter(*key)
+            g.gb.tick(60 * bool(person(room)), True)
+            g.close_text()
+            g.clear(5)
+            g.go(side)
+            if there := g.state[:2] == (key[0], key[1] + STEP[side]):
+                break
+        g.check(f"{name}: walk {side}", there)
+        g.close_text()
+
+
+def check_ditch(g, key, name):
+    """Nobody walks into the water or lava; the ladder spans one square of it."""
+    grid, m = g.levels.layouts[key], g.gb.memory
+    ditch = set(MOAT[g.levels.level_of[key]])
+    spans = [(x, y, dx, dy) for dx, dy in ((0, -1), (-1, 0)) for y in range(2, 9) for x in range(2, 13)
+             if grid[y * 16 + x] in ditch and grid[(y + dy) * 16 + x + dx] == grid[(y - dy) * 16 + x - dx] == 0xA0]
+    if not spans:
+        return
+    x, y, dx, dy = spans[0]
+    for ladder in (False, True):
+        g.enter(*key)
+        at = OWNED + LADDER // 8
+        m[at] = m[at] & ~(1 << LADDER % 8) | ladder << LADDER % 8
+        g.clear(60)                    # and let what they shot fly by
+        g.heal()
+        g.place((y - dy) * 16 + 8, (x - dx) * 16 + 8)
+        g.press("up" if dy else "left", hold=45, wait=30)
+        moved = abs((y - dy) * 16 + 8 - g.state[2]) + abs((x - dx) * 16 + 8 - g.state[3])
+        g.check(f"{name}: the ditch at {x},{y} {'with' if ladder else 'without'} the ladder",
+                moved >= 28 if ladder else moved < 12)
+        g.check(f"{name}: no harm from the ditch", m[HEALTH] == m[HEALTH + 1])
+    m[at] &= ~(1 << LADDER % 8)
+
+
+def check_door(g, level):
+    """In from the overworld and out again. A hidden way in is opened by hand."""
+    m = g.gb.memory
+    screen, (x, y), _ = g.levels.doors[level]
+    group, start = g.levels.start[level]
+    g.warp(screen)
+    g.clear(5)
+    if m[0xCF00 + y * 16 + x] not in DOORS:
+        m[0xCF00 + y * 16 + x], m[COLLISION + y * 16 + x] = DOORS[0], 0
+        g.place(y * 16 + 8, x * 16 + 8)
+        g.gb.tick(190, True)
+    else:
+        g.place(y * 16 + 0x18, x * 16 + 8)
+        g.press("up", hold=40, wait=150)
+    if not g.check(f"Level {level}: its door leads in", g.state[:2] == (group, start)):
+        return
+    g.check(f"Level {level}: its name is shown", m[TEXT_ACTIVE])
+    g.close_text()
+    g.check(f"Level {level}: death returns here", tuple(m[0xC62B:0xC62D]) == (group, start))
+    g.place(0x90, 0x78)
+    g.press("down", hold=60, wait=150)
+    g.check(f"Level {level}: the way out", g.state[:2] == (4, screen))
+
+
+def check_block(g, key, name):
+    """Push the block once the monsters are gone, and see what it opens."""
+    levels, m = g.levels, g.gb.memory
+    x, y = levels.places[key]["block"]
+    grid, room = levels.layouts[key], levels.rooms[key]
+    def free(x, y):
+        return 0 < x < 14 and 0 < y < 10 and grid[y * 16 + x] == 0xA0
+    for button, dx, dy in (("left", -1, 0), ("right", 1, 0), ("up", 0, -1), ("down", 0, 1)):
+        if free(x + dx, y + dy) and free(x - dx, y - dy):
+            break
+    else:
+        g.check(f"{name}: the block has nowhere to go", False)
+        return
+    for _ in range(3):                 # a shot still in the air may push Link off his way
+        g.enter(*key)
+        g.close_text()
+        g.clear(30)
+        g.place((y - dy) * 16 + 8, (x - dx) * 16 + 8)
+        g.press(button, hold=60, wait=90)
+        if moved := m[0xCF00 + y * 16 + x] != 0x1C:
+            break
+    g.check(f"{name}: the block moves", moved)
+    if room["trigger"] == BLOCK_DOOR:
+        for n, side in enumerate(SIDES):
+            if room["doors"][side] == "shutter":
+                dx, dy = DOOR_AT[side]
+                g.check(f"{name}: the block opens {side}", m[0xCF00 + dy * 16 + dx] == 0xA0)
+    if room["trigger"] == BLOCK_STAIRS:
+        x, y = levels.places[key]["stairs"][0]
+        g.check(f"{name}: the block uncovers the stairs", m[0xCF00 + y * 16 + x] in (0x44, 0x45, 0x46, 0x47))
+
+
+def check_cellar(g, key):
+    """Down the stairs, along, and up the other ladder."""
+    levels, cellar = g.levels, g.levels.cellars[key]
+    name = f"Level {levels.level_of[key]} cellar {cellar['room']:02x}"
+    ends = [cellar["left"]] if cellar["cellar"] else [cellar["left"], cellar["right"]]
+    for i, room in enumerate(ends):
+        above = key[0], room | 0x80
+        x, y = levels.places[above]["stairs"][0]
+        g.gb.memory[0xC500 + above[0] * 0x100 + above[1]] |= 0x80      # the stairs are out
+        g.enter(*above)
+        g.close_text()
+        g.clear(20)
+        g.place(y * 16 + 8, x * 16 + 8)
+        g.gb.tick(170, True)
+        if not g.check(f"{name}: the stairs of {room:02x} lead down", g.state[:2] == (key[0] + 2, key[1])):
+            continue
+        if cellar["cellar"]:
+            g.place(*CELLAR_ITEM_AT)
+            g.gb.tick(60, True)
+            g.close_text()
+            g.check(f"{name}: item {cellar['item']:02x}", g.flags() & 0x20)
+        out = len(ends) - 1 - i
+        g.place(0x28, LADDERS[out] * 16 + 8)
+        g.press("up", hold=70, wait=170)
+        g.check(f"{name}: up the ladder to {ends[out]:02x}", g.state[:2] == (key[0], ends[out] | 0x80))
+
+
+def check_rooms(args):
+    nes, rom, part, level = args
+    levels = Levels(World(NesRom.load(nes)))
+    keys = [k for k in (*levels.rooms, *levels.cellars) if level in (None, levels.level_of[k])]
+    g = Dungeon(rom, levels)
+    g.gb.memory[HEALTH + 1] = 14 * 4       # enough to live through any visit
+    for n in range(1, 10)[part::PARTS]:
+        if level in (None, n):
+            check_door(g, n)
+    for key in keys[part::PARTS]:
+        g.heal()
+        (check_cellar if key in levels.cellars else check_room)(g, key)
+    g.close()
+    return g.failures, g.seen
+
+
+def check_specials(args):
+    """What needs an item from elsewhere, and what only happens in one room."""
+    nes, rom = args
+    levels = Levels(World(NesRom.load(nes)))
+    g = Dungeon(rom, levels)
+    m = g.gb.memory
+    m[HEALTH + 1] = 14 * 4
+
+    def give(treasure):
+        m[OWNED + treasure // 8] |= 1 << treasure % 8
+
+    def visit(level, room):
+        g.enter(5 if level > 6 else 4, 0x80 | room)
+        g.gb.tick(90, True)
+        g.close_text()
+
+    def leaves(side):
+        before = g.state[:2]
+        g.go(side, 60)
+        g.close_text()
+        return g.state[:2] == (before[0], before[1] + STEP[side])
+
+    for key, room in levels.rooms.items():
+        if room["item"] == TRIFORCE and (level := levels.level_of[key]) < 9:
+            m[PIECES] = 0
+            g.enter(*key)
+            g.take_item(key)
+            g.gb.tick(60, True)
+            g.check(f"Level {level}: its own piece of the Triforce", m[PIECES] == 1 << level - 1)
+            g.close_text()
+            g.gb.tick(480, True)
+            g.check(f"Level {level}: the piece leads out", g.state[:2] == (4, levels.doors[level][0]))
+
+    m[KEYS] = 0
+    visit(1, 0x73)
+    g.check("no key, no way", not leaves("N"))
+    give(MAGIC_KEY)
+    visit(1, 0x73)
+    g.check("the magical key opens a lock", leaves("N"))
+    g.check("and is not used up", m[KEYS] == 0)
+
+    for number, param in ((6, 1), (7, 2)):
+        dark = next(k for k, r in levels.rooms.items() if r["dark"] and not r["monsters"].count(GANON))
+        candle = ITEMS[number]
+        give(candle.treasure)
+        m[ITEM_B], m[CANDLE_LEVEL] = candle.treasure, param
+        g.enter(*dark)
+        g.clear(60)
+        g.check(f"{candle.name}: the room is dark", m[DARKNESS])
+        g.press("b", wait=70)
+        g.check(f"{candle.name}: one flame lights it", not m[DARKNESS])
+
+    visit(7, 0x28)
+    g.check("Level 7: the hungry one stays", not leaves("N"))
+    give(BAIT)
+    visit(7, 0x28)
+    g.place(0x58, 0x78)
+    g.press("up", hold=6, wait=6)
+    g.press("a", wait=120)
+    g.close_text()
+    g.check("Level 7: he takes the food and goes", leaves("N"))
+
+    m[RUPEES], m[RUPEES + 1], bombs = 0x50, 1, m[MAX_BOMBS]
+    visit(5, 0x17)
+    g.place(0x58, 0x78)
+    g.press("up", hold=6, wait=6)
+    g.press("a", wait=100)
+    g.close_text()
+    g.gb.tick(120, True)
+    g.check("Level 5: room for four more bombs", m[MAX_BOMBS] - bombs in (4, 10))        # decimal
+    g.check("Level 5: for 100 Rupees", (m[RUPEES + 1], m[RUPEES]) == (0, 0x50))
+
+    m[PIECES] = 0x7F
+    visit(9, 0x66)
+    g.check("Level 9: closed with seven pieces", not leaves("N"))
+    m[PIECES] = 0xFF
+    visit(9, 0x66)
+    g.check("Level 9: open with eight", leaves("N"))
+    g.close()
+    return g.failures, g.seen
+
+
+def play_level_1(args):
+    """The whole of Level 1 in the order the NES asks for it."""
+    nes, rom, picture = args
+    levels = Levels(World(NesRom.load(nes)))
+    g = Dungeon(rom, levels)
+    m = g.gb.memory
+
+    def at(room):
+        return g.state[:2] == (4, 0x80 | room)
+
+    def go(side, room, why=""):
+        g.go(side, 80)
+        g.close_text()
+        g.check(f"Level 1: {side} into {room:02x} {why}", at(room))
+
+    def item(room):
+        g.check(f"Level 1: the item of {room:02x}", g.take_item((4, 0x80 | room)))
+
+    screen, (x, y), _ = levels.doors[1]
+    g.warp(screen)
+    g.shot()
+    g.place(y * 16 + 0x1C, x * 16 + 8)
+    g.press("up", hold=40, wait=150)
+    g.shot()
+    g.check("Level 1: its door leads in", at(0x73))
+    g.check("Level 1: its name is shown", m[TEXT_ACTIVE])
+    g.close_text()
+    g.check("Level 1: death returns here", tuple(m[0xC62B:0xC62D]) == (4, 0xF3))
+    g.go("N", 60)
+    g.close_text()
+    g.check("Level 1: the first door is locked", at(0x73))
+    go("W", 0x72)
+    g.shot()
+    item(0x72)
+    go("E", 0x73)
+    go("E", 0x74)
+    item(0x74)
+    go("W", 0x73)
+    g.check("Level 1: two keys", m[0xC66E] == 2)
+    go("N", 0x63, "with a key")
+    g.check("Level 1: it cost one", m[0xC66E] == 1)
+    go("N", 0x53)
+    g.go("N", 60)
+    g.close_text()
+    g.check("Level 1: a cracked wall holds", at(0x53))
+    g.shot()
+    item(0x53)
+    m[0xC692] |= 8                     # a bomb for the wall
+    m[0xC6AA] = m[0xC6AB] = 8
+    m[ITEM_B] = 3
+    g.place(0x14, 0x78)
+    m[0xD008] = 0
+    g.press("b", wait=16)
+    g.press("b", wait=20)
+    g.place(0x68, 0x78)
+    g.gb.tick(130, True)
+    go("N", 0x43, "through the bombed wall")
+    item(0x43)
+    go("W", 0x42)
+    g.go("W", 60)
+    g.check("Level 1: the shutter holds", at(0x42))
+    g.clear()
+    x, y = levels.places[4, 0xC2]["block"]
+    g.place(y * 16 + 8, x * 16 + 24)
+    g.press("left", hold=70, wait=90)
+    g.shot()
+    g.go("W", 80)
+    g.check("Level 1: pushing the block opens it", at(0x41))
+    g.gb.tick(60, True)
+    g.shot()
+    g.check("Level 1: the old man speaks", m[TEXT_ACTIVE])
+    g.close_text()
+    go("E", 0x42)
+    go("E", 0x43)
+    go("E", 0x44, "with a key")
+    item(0x44)
+    go("E", 0x45)
+    item(0x45)
+    go("N", 0x35, "with a key")
+    g.shot()
+    g.clear()
+    hearts = m[HEALTH + 1]
+    item(0x35)
+    g.check("Level 1: one more heart", m[HEALTH + 1] == hearts + 4)
+    go("E", 0x36)
+    g.shot()
+    g.place(0x70, 0x78)
+    g.press("up", hold=30, wait=100)
+    g.close_text()
+    g.shot()
+    g.gb.tick(450, True)
+    g.shot()
+    g.check("Level 1: the Triforce leads out", g.state[:2] == (4, screen))
+    if picture:
+        g.save_shots(picture)
+    g.close()
+    return g.failures, g.seen
+
+
+def main():
+    args, level = sys.argv[1:], None
+    if "--level" in args:
+        i = args.index("--level")
+        level = int(args[i + 1])
+        del args[i:i + 2]
+    nes, rom, picture = args[0], args[1], args[2] if len(args) > 2 else None
+    with multiprocessing.Pool() as pool:
+        run = pool.apply_async(play_level_1, ((nes, rom, picture),))
+        specials = pool.apply_async(check_specials, ((nes, rom),))
+        results = pool.map(check_rooms, [(nes, rom, p, level) for p in range(PARTS)], 1)
+        results += [run.get(), specials.get()]
+    failures = [f for r in results for f in r[0]]
+    print("\n".join("FAIL  " + f for f in failures))
+    print(f"{sum(r[1] for r in results) - len(failures)} checks passed, {len(failures)} failed")
+    sys.exit(bool(failures))
+
+
+if __name__ == "__main__":
+    main()

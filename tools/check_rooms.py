@@ -12,7 +12,7 @@ sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__
 from playtest import GROUP, Game  # noqa: E402
 from seasonal.gbrom import GbRom  # noqa: E402
 from seasonal.nesrom import NesRom  # noqa: E402
-from seasonal.tileset import CAVE, Tileset  # noqa: E402
+from seasonal.tileset import Tileset  # noqa: E402
 from seasonal.world import World  # noqa: E402
 
 WARP = 0xCC63   # wWarpDestGroup, room, transition, position, transition2
@@ -64,7 +64,8 @@ def main():
     g.new_game()
     m = g.gb.memory
     picture = Image.new("RGB", (16 * 15 * 16, 8 * 11 * 16)) if len(sys.argv) > 4 else None
-    bad = 0
+    bad = moved = 0
+    open_squares = set()       # over the whole map, as the running game has them
     for room in range(0x80):
         for i, v in enumerate((0x84, room, 0, 0x55, 3)):
             m[WARP + i] = v
@@ -80,20 +81,29 @@ def main():
             problems.append(f"loaded {m[GROUP + 3]:02x}")
         if g.layout() != ts.layouts[room]:
             problems.append("layout differs")
-        grid = world.overworld_room(room)["grid"]
+        x0, y0 = room % 16 * 15, room // 16 * 11
         for y in range(11):
             for x in range(15):
-                want = not world.square_walkable_ow(grid[y][x + 1]) or ts.grid[room][y][x] == CAVE
-                if g.solid(y * 16, x * 16) != want:
+                square = ts.map[y0 + y][x0 + x]
+                moved += square != ts.nes[y0 + y][x0 + x]
+                if not g.solid(y * 16, x * 16):
+                    open_squares.add((x0 + x, y0 + y))
+                if g.solid(y * 16, x * 16) != (not ts.walkable(x0 + x, y0 + y)):
                     problems.append(f"collision at {x},{y}")
         if problems:
             bad += 1
             print(f"room {room:02x}: {', '.join(problems[:4])}")
+    # Link must never be able to walk off a screen into something solid.
+    traps = [(x, y) for x, y in open_squares
+             for a, b in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1))
+             if (a // 15, b // 11) != (x // 15, y // 11) and (a, b) not in open_squares]
+    for x, y in traps:
+        print(f"room {y // 11 * 16 + x // 15:02x}: exit at {x % 15},{y % 11} leads into something solid")
     if picture:
         picture.save(sys.argv[4])
-    print(f"{128 - bad} of 128 rooms match")
+    print(f"{128 - bad} of 128 rooms match; {moved} squares differ from the NES on purpose")
     g.close()
-    sys.exit(bool(bad))
+    sys.exit(bool(bad or traps))
 
 
 if __name__ == "__main__":

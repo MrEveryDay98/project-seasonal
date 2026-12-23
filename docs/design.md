@@ -61,12 +61,20 @@ so on). Cave indexes refer to slots; use `level_number` for display.
 - Mountains are plateaus: a rim with red and cream trim, a layered cliff face on
   the south side, and flowery grass with bushes and big trees (forest) or
   bare ground with a few boulders (mountain) on top.
+- Cliff faces are capped only where they meet open ground; against another wall
+  they run straight in, as in Seasons. Seasons has no one-square cliff stubs, so
+  the single squares of rock the NES rounds its corners with are opened up
+  (`_square_corners`). No route opens or closes.
+- Where the dropped column was a screen's left wall, the wall takes column 1
+  (`_close_sides`). `check_rooms.py` fails if any screen exit leads into something
+  solid. The raft docks and the Lost Hills stairs down are shut until those work.
+- The wall under the ladder at the top of 1F is false, as on the NES.
 - Every cliff face is one square tall, so the rim always follows the foot. Uneven
   heights, or faces at different depths drawn as one band, break the perspective.
 - NES trees are paired into Seasons' large round trees where a 2x2 block fits;
   the rest use the one-tile tree.
-- Level entrances use Syrup's hut where the NES had a tree, and the Subrosian
-  stone face elsewhere. Statues are Tarm Ruins totems; Armos are Seasons' Armos.
+- Level entrances use Syrup's hut where the NES had a tree, and the Snake's Remains
+  door elsewhere, fitted into three squares with ordinary cliff edges. Statues are Tarm Ruins totems; Armos are Seasons' Armos.
 - When secrets go in, a burnable square inside a big tree or a bombable one in a
   cliff must not stand out, or the art will give it away.
 - Water and trees are plain walls for now, so the flippers, raft and candle will

@@ -19,7 +19,7 @@ SHEETS = dict(
     hut=(0x41, 0x0B, 0x0C),        # Syrup's hut
     north=(0x41, 0x0E, 0x0F),      # Tarm Ruins, north
     desert=(0x41, 0x10, 0x11),     # Samasa Desert
-    subrosia=(0x50, 0x1B, 0x1F),   # Subrosia, by the market
+    snake=(0x41, 0x05, 0x05),      # Snake's Remains
 )
 BASE_GFX = 0x41
 ANIMATED = range(0x88, 0x90)       # slots the engine animates: keep in place
@@ -50,6 +50,21 @@ RIM = [(0x31, 0x30, 0x52, 0x32), (0x34, 0x30, 0x53, 0x33),
        (0x41, 0x40, 0x52, 0x42), (0x44, 0x40, 0x53, 0x43)]
 # Cliff face: left end, middle, right end; the lowest row has its own ends.
 FACE, FACE_FOOT = (0x45, 0x54, 0x46), (0x50, 0x54, 0x51)
+
+WALKABLE = GROUNDS | {SAND, LADDER, BRIDGE, 0x0F}
+
+# Level entrance: the Snake's Remains door, five squares wide in Seasons, set into
+# a three-square block with ordinary cliff edges. Four (sheet, metatile) quarters each.
+ENTRANCE = [
+    [[("main", 0x31), ("main", 0x30), ("main", 0x50), ("snake", 0xB8)],
+     [("main", 0x30), ("main", 0x30), ("snake", 0xB9), ("snake", 0xB9)],
+     [("main", 0x30), ("main", 0x34), ("snake", 0xBA), ("main", 0x51)]],
+    [[("main", 0x50), ("snake", 0xB3), ("main", 0x50), ("snake", 0xB3)],
+     [("snake", 0xEF)] * 4,
+     [("snake", 0xB4), ("main", 0x51), ("snake", 0xB4), ("main", 0x51)]]]
+
+# Screen 1F: the wall below the ladder of 0F is false; Link walks through it.
+FALSE_WALL = {(0x1F, 7, 0), (0x1F, 7, 1)}
 
 FACE_ROWS = 1                  # how tall every cliff face is, in squares
 
@@ -84,6 +99,9 @@ class Tileset:
                      for r in self.rooms]
         self.map = [[self.grid[y // ROWS * 16 + x // W][y % ROWS][x % W]
                      for x in range(16 * W)] for y in range(8 * ROWS)]
+        self.nes = [list(row) for row in self.map]
+        self._close_sides()
+        self._square_corners()
         self.regions = [self._region(r) for r in range(0x80)]
         self._classify()
         # One metatile table per region; tile graphics are shared by all.
@@ -95,6 +113,78 @@ class Tileset:
         self._assign_slots()
 
     # --- reading the NES map -------------------------------------------------
+
+    def _open(self, x, y):
+        return self.at(x, y) in WALKABLE
+
+    def _close_sides(self):
+        """Put back side walls that were lost with the dropped column.
+
+        Where the screen to the left (or the edge of the map) is solid, the dropped column
+        was this screen's own wall. Without it, walking left would scroll the
+        player into the solid square, so the wall takes the next column.
+        """
+        for y in range(8 * ROWS):
+            for x in range(0, 16 * W, W):   # the map's west edge included
+                row = self.rooms[self.room_at(x, y)]["grid"][y % ROWS]
+                lost = self.index[row[DROP]]
+                if self._open(x, y) and not self._open(x - 1, y) and lost not in WALKABLE:
+                    self.map[y][x] = lost
+
+    def _square_corners(self):
+        """Open up single squares of rock tucked into the corners of a clearing.
+
+        The NES rounds its corners with them. Seasons never does: its cliffs turn
+        at right angles, and it has no art for a cliff one square wide and deep.
+        Only opens dead corners, so no route changes. Squares beside caves,
+        stairs and secrets stay as they are, and so do those that would leave an
+        opening onto something solid on the next screen.
+        """
+        secrets = {(r % 16 * W + x - DROP - 1, r // 16 * ROWS + y)
+                   for r in range(0x80) for x, y, _ in self.rooms[r]["special"]}
+
+        def rock(*squares):
+            return all(self.at(*p) in ROCK for p in squares)
+
+        def clear(*squares):
+            return all(self.at(*p) in GROUNDS | {SAND} for p in squares)
+
+        for y in range(1, 8 * ROWS - 1):
+            for x in range(1, 16 * W - 1):
+                beside = [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+                if not rock((x, y)) or secrets & {(x, y), *beside} \
+                        or any(self.at(*p) in {CAVE, LADDER, BRIDGE} for p in beside) \
+                        or any(self.room_at(*p) != self.room_at(x, y) and not self._open(*p)
+                               for p in beside):
+                    continue
+                for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                    if clear((x + dx, y), (x, y + dy)) \
+                            and self.at(x + dx, y + dy) in GROUNDS | {SAND} | GRAVES \
+                            and rock((x - dx, y), (x, y - dy), (x - dx, y + dy)) \
+                            and self.at(x + dx, y - dy) in ROCK | {CAVE}:
+                        self.map[y][x] = self.map[y + dy][x]
+                        break
+        # Rock nubs across an open screen edge would trap whoever walks over it.
+        for y in range(1, 8 * ROWS - 1):
+            for right in range(W, 16 * W, W):
+                for x, d in ((right, 1), (right - 1, -1)):
+                    beyond = next((j for j in (-1, 1) if clear((x, y + j), (x - d, y))), 0)
+                    if rock((x, y)) and beyond:
+                        nub = [(x, y)]
+                        if rock((x + d, y)) and clear((x + 2 * d, y), (x + d, y + beyond)):
+                            nub.append((x + d, y))
+                        for a, b in nub:
+                            self.map[b][a] = self.map[y + beyond][x]
+        # A block two squares wide whose foot is one square: finish the block.
+        for y in range(2, 8 * ROWS - 2):
+            for x in range(2, 16 * W - 2):
+                for d in (-1, 1):
+                    if rock((x, y), (x, y - 1), (x + d, y - 1)) and 0 < (x + d) % W < W - 1 \
+                            and not self._open(x - d, y) and not rock((x - d, y)) \
+                            and not rock((x - d, y - 1)) and not rock((x, y + 1)) \
+                            and clear((x + d, y), (x + 2 * d, y - 1), (x + 2 * d, y),
+                                      (x + d, y + 1), (x + 2 * d, y + 1)) and y % ROWS < ROWS - 1:
+                        self.map[y][x + d] = self.map[y][x]
 
     def _region(self, room):
         r = self.rooms[room]
@@ -136,8 +226,7 @@ class Tileset:
                      if any(y + k < h and (x, y + k) not in rock for k in range(1, FACE_ROWS + 1))}
         top = rock - self.face
         for x, y in sorted(top):     # knobs too small for a rim are plain rock
-            left, right = (x - 1, y) in top, (x + 1, y) in top
-            if left and right or left and (x - 2, y) in top or right and (x + 2, y) in top:
+            if (x - 1, y) in top or (x + 1, y) in top:
                 continue
             a = b = y
             while (x, a - 1) in top:
@@ -195,7 +284,7 @@ class Tileset:
     def q(self, sheet, metatile, quarter, pal=None):
         """One quarter of a Seasons metatile as (tile key, attributes)."""
         slot, data, attr = self.sheets[sheet].quad(metatile, quarter)
-        if slot in ANIMATED and sheet != "subrosia":
+        if slot in ANIMATED:
             key = slot
         else:
             key = data
@@ -288,13 +377,14 @@ class Tileset:
         return y
 
     def _cliff(self, x, y):
-        """Cliff face. Parts that stand further forward (their foot is lower)
+        """Cliff face. It is capped where it meets open ground, and runs straight
+        into a side wall. Parts that stand further forward (their foot is lower)
         keep their own edges all the way down, so depth reads correctly."""
         out, foot = [], self._foot(x, y)
         for i in range(4):
             side = x + i % 2 * 2 - 1
             end = side in range(16 * W) and (
-                (side, y) not in self.face or self._foot(side, y) != foot)
+                (side, y) not in self.rock or (side, y) in self.face and self._foot(side, y) != foot)
             row = FACE_FOOT if y == foot else FACE
             piece = row[i % 2 * 2 if end else 1]
             if i < 2 and y > 0 and (x, y - 1) not in self.rock:   # rounded cap
@@ -323,15 +413,37 @@ class Tileset:
                 if col == 0:
                     return self.whole("north", 0xB7 if row else 0xA7)
                 col -= 1
-            return self.whole("subrosia", (0x84, 0x85, 0x86, 0x94, 0xED, 0x96)[row * 3 + col], BROWN)
+            return [self.q(*piece, i) for i, piece in enumerate(ENTRANCE[row][col])]
         if group is DEAD_TREE and width == 1:     # half of it was cropped off
             return self.whole("main", 0xCB)
         if group is DEAD_TREE:
             return self.whole("grave", (0xA1, 0xA2, 0xB1, 0xB2)[row * 2 + col % 2], BROWN)
         return self.whole("north", 0xB7 if row else 0xA7)
 
+    def _leads(self, x, y):
+        """Whether Link can stand here, false walls included."""
+        return self._open(x, y) or self._false_wall(x, y)
+
+    def _false_wall(self, x, y):
+        return (self.room_at(x, y), x % W, y % ROWS) in FALSE_WALL
+
+    def walkable(self, x, y):
+        """Whether a square ends up open in the game."""
+        if self._false_wall(x, y):
+            return True
+        # An exit into something solid would trap Link. What is left of these after
+        # _square_corners: the raft docks, and the stairs out of the Lost Hills,
+        # whose screens do not loop yet.
+        return self._open(x, y) and all(
+            self.at(a, b) is None or self.room_at(a, b) == self.room_at(x, y) or self._leads(a, b)
+            for a, b in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))
+
     def _square(self, x, y):
         """(can walk, can dig, four quarters)"""
+        walk, dig, quarters = self._art(x, y)
+        return self.walkable(x, y), dig and walk, quarters
+
+    def _art(self, x, y):
         s, at = self.map[y][x], (x, y)
         if s in ROCK or s == CAVE and at in self.rock:
             if s == CAVE:          # closed until there are caves to enter

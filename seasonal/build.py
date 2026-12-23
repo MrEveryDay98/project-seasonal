@@ -5,7 +5,7 @@ rooms, and every per-room table is indexed by group, so the original contents of
 those rooms can be blanked in place. New data goes into banks $40 and up.
 """
 from . import (bossart, caves, dungeons, enemies, foes, items, mapscreen, options, secrets, story,
-               title)
+               stab, title)
 from . import settings as settings_screen
 from .caves import write_layouts
 from .gbrom import GbRom
@@ -48,6 +48,7 @@ def build(world, seasons_path, boss_art=None, settings=None):
     foes.install(gb, *art)
     mapscreen.install(gb, world, ts)
     settings_screen.install(gb, options.install(gb, settings))
+    stab.install(gb)
     story.install(gb, world.rom)
     title.install(gb, world.rom)
     _new_game(gb)

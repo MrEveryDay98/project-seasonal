@@ -8,7 +8,7 @@ The screen that changes the settings calls `refresh` (bank soundcode.BANK, in wh
 install() returns) after a change: the music that is playing then starts again, if the
 setting makes it another piece. A new setting of the sounds needs nothing.
 """
-from . import nesmusic, nessound, soundcode
+from . import agesmusic, nesmusic, nessound, soundcode
 from .options import SETTINGS
 from .soundcode import KEEP, LAST_FANFARE, MUSIC_NUMBERS, NUMBERS
 from .voices import Banks
@@ -30,6 +30,16 @@ NES_SONGS = {
     CELLAR: "underworld",
     BOSS: KEEP, GANON: KEEP,                  # the level's music plays on
     SAVED: "zelda", CREDITS: "ending", GAME_OVER: "game over",
+}
+
+# Only what Seasons lacks: the title, the story, Ganon and the ending are the same in both.
+AGES_TRACKS = {
+    OVERWORLD: 0x04,                          # the overworld of the past
+    CAVE: 0x26, CELLAR: 0x12,                 # a Tokay's house, the way to the Maku Tree
+    FILE_SELECT: 0x08,                        # Nayru's song
+    **{number: 0x12 + level for level, number in LEVELS.items() if level < 9},
+    LEVELS[9]: 0x28,                          # the Black Tower
+    BOSS: 0x35,                               # Ralph
 }
 
 # number: a song, or one of the driver's sounds
@@ -111,6 +121,17 @@ def _nes(gb, rom, library):
     return songs, sounds
 
 
+def _ages(path, library):
+    with open(path, "rb") as f:
+        engine = agesmusic.Engine(f.read())
+    out = {}
+    for number, track in AGES_TRACKS.items():
+        voices = [(channel, 0, bank, at) for channel, _, bank, at
+                  in agesmusic.copy(library.banks, engine.track(track))]
+        out[number] = library.head(2, voices)
+    return out
+
+
 def _nes_piece(driver, name, waveform):
     if name == "silence":
         return nesmusic.silence()
@@ -138,6 +159,8 @@ def install(gb, rom, ages=None, awakening=None):
     songs = {}
     songs[NES], sounds = _nes(gb, rom, library)
     last_piece = sounds.pop(LAST_FANFARE)
+    if ages:
+        songs[AGES] = _ages(ages, library)
 
     def table(numbers, size):
         return bytes(numbers.get(n, 0) for n in range(size))

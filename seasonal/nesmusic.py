@@ -9,10 +9,11 @@ and the full range of the wave channel.
 from . import nessound, voices
 from .voices import Note, Piece, Pitch, Volume
 
-LOUD = 0.85                                   # steps of volume here for one of the NES squares
+LOUD = 0.78                                   # steps of volume here for one of the NES squares
 LOUD_NOISE = LOUD * 1.1
-LOUD_SOUND = 1.0                              # sound effects on their own may be as loud as they were
-TRIANGLE = bytes.fromhex("FEDCBA98765432100123456789ABCDEF")
+LOUD_SOUND = 0.9                              # sound effects stand out a little
+_STEPS = [1 + round((15 - i) * 13 / 15) if i < 16 else 1 + round((i - 16) * 13 / 15) for i in range(32)]
+TRIANGLE = bytes(a << 4 | b for a, b in zip(_STEPS[::2], _STEPS[1::2]))   # a bit less than all it can
 FULL = 0x20                                   # NR32
 MUSIC_CHANNELS = 0, 1, 4, 6                   # square 1, square 2, wave, noise
 SOUND_CHANNELS = 2, 3, 5, 7
@@ -130,7 +131,7 @@ def sample(driver, name, channel=5):
     strong = max(c[2] for c in cuts)
     out = []
     for f, (n, piece, _) in enumerate(cuts):
-        levels = [min(max(round(7.5 + v / strong * 5), 0), 15) for v in piece]
+        levels = [min(max(round(7.5 + v / strong * 6), 0), 15) for v in piece]
         wave = bytes(levels[i] << 4 | levels[i + 1] for i in range(0, POINTS, 2))
         out.append(Note(f, FULL, voices.wave_freq(WORK_RATE / n), wave))
     return Piece({channel: out}, frames, None)

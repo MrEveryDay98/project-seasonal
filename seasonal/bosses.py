@@ -5,6 +5,8 @@ banks, in which the bosses we have no use for make way for ours; the helper
 routines at the front of each bank stay where they were.
 """
 
+from .options import MUSIC
+
 # Which attack does what is a table of 32 effects (one per kind of weapon) for
 # each "collision mode". These modes belonged to bosses that are gone.
 SOFT, HARD, EYE, SILVER, FLAME = 0x08, 0x09, 0x0C, 0x42, 0x43
@@ -29,6 +31,7 @@ ENGINE = dict(
     boss_dead=0x450F, boss_init=0x4565,
     enemies=0xCC30, frame=0xCC00, music=0xCC51, music2=0xCC62, doors=0xCCAD, playing=0xCCA7,
     la_old=0xFF8F,             # scratch
+    music_setting=MUSIC,
 )
 MUS_BOSS, STOP_MUSIC, SND_HURT, SND_DEAD, SND_TELEPORT = 0x2E, 0xF0, 0x63, 0x67, 0x8D
 SPIT = 0x31                # a fireball aimed at the player
@@ -48,8 +51,10 @@ no_gfx: ld a,b
         call room_flags
         bit 7,(hl)
         jr nz,beaten
+        ld a,(music_setting)     ; the NES has no other music for bosses
+        dec a
         ld a,$f0                 ; stop the music
-        call sound
+        call nz,sound
         ld a,$ff
         ld (music),a
         ret

@@ -14,8 +14,8 @@ import sys
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
 from playtest import COLLISION, HEALTH, ITEM_B, TEXT_ACTIVE, Game  # noqa: E402
-from seasonal.dungeons import (BLOCK_DOOR, BLOCK_STAIRS, CELLAR_ITEM_AT, DOOR_AT, LADDERS,  # noqa: E402
-                               MOAT, NOTHING, SIDES, STEP, TRIFORCE, Levels, fit, person)
+from seasonal.dungeons import (BLOCK_DOOR, BLOCK_STAIRS, CELLAR_ITEM_AT, DOOR_AT, GANON,  # noqa: E402
+                               LADDERS, MOAT, NOTHING, SIDES, STEP, TRIFORCE, Levels, fit, person)
 from seasonal.items import ITEMS, LADDER  # noqa: E402
 from seasonal.nesrom import NesRom  # noqa: E402
 from seasonal.tileset import DOORS  # noqa: E402
@@ -25,6 +25,8 @@ BUTTON = dict(N="up", E="right", S="down", W="left")
 NEAR = dict(N=(0x1C, 0x78), E=(0x58, 0xD8), S=(0x90, 0x78), W=(0x58, 0x18))
 ENEMIES = 0xCC30
 SOLID = {0xB0, 0x94, 0xB4, 0xF4}           # first tile of blocks, statues and water
+BOSSES = {*range(0x31, 0x3F), *range(0x41, 0x4A)} - {0x35, 0x36, 0x37}
+DARKNESS = 0xC4AE                         # how far the picture is faded
 PARTS = 8                                  # processes for the rooms
 
 
@@ -149,6 +151,13 @@ def check_room(g, key):
             if (i, j) not in skip and m[0xCF00 + j * 16 + i] not in (8, 9):      # torches
                 solid = m[COLLISION + j * 16 + i] in (0x0F, 0x10)
                 g.check(f"{name}: square {i},{j}", solid == (room["grid"][y][x][0] in SOLID))
+    if set(room["monsters"]) & BOSSES:     # their death sets the flag that brings out stairs
+        g.check(f"{name}: nothing for a dying boss to open",
+                not set(levels.layouts[key]) & {0x1E, 0x40, 0x41, 0x42, 0x43, 0x8D})
+    if GANON in room["monsters"]:
+        g.check(f"{name}: dark", m[DARKNESS])
+        g.gb.tick(150, True)
+        g.check(f"{name}: then lit for the fight", not m[DARKNESS])
     g.close_text()
     if room["item"] in ITEMS and room["item"] not in (NOTHING, TRIFORCE):
         g.check(f"{name}: item {room['item']:02x}", g.take_item(key) or g.take_item(key))

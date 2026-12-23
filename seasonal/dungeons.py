@@ -53,7 +53,7 @@ OPEN = {0x24, 0x68, 0x74}
 LOCKS = {"key", "key 2"}
 
 CLEAR, BLOCK_DOOR, BLOCK_STAIRS = {1, 2, 3, 7}, 4, 5          # NES secret triggers
-WALLMASTER = 0x27                 # NES monster number
+WALLMASTER, GANON = 0x27, 0x3E    # NES monster numbers
 
 # Interaction ids. The keeper replaces the scripts of the original dungeons.
 DUNGEON_STUFF, PUSH_TRIGGER, DOOR, KEEPER, TREASURE = 0x12, 0x13, 0x1E, 0x20, 0x60
@@ -145,7 +145,7 @@ def room_layout(room, doors, moat, start=False):
         for x in (4, 10):
             if out[4][x] == FLOOR:
                 out[4][x] = FIRE
-    elif room["dark"]:
+    elif room["dark"] and GANON not in room["monsters"]:
         for x, y in ((1, 1), (13, 1), (1, 9), (13, 9)):
             if out[y][x] == FLOOR:
                 out[y][x] = TORCH
@@ -543,7 +543,9 @@ def _room_objects(levels, key, keeper):
     out += _monsters(room)
     if room["layout"] in SPITTING:
         out += foes.statues(STATUE)
-    if room["dark"]:
+    if GANON in room["monsters"]:             # his room lights up for the fight
+        out += interaction(KEEPER, LIGHT, 0, 0)
+    elif room["dark"]:
         out += bytes([0xF8, 0x08, 0, 0])
     if trigger in CLEAR | {BLOCK_DOOR}:
         for n, side in enumerate(SIDES):
@@ -616,7 +618,7 @@ class Texts:
 HINT, BOMBS, HUNGRY, GATE = range(4)
 OLD_MAN, MOBLIN = (0x99, 0), (0x96, 0)
 PERSON_AT = 0x48, 0x78
-WHEN_CLEAR, PERSON, EXIT = 0x40, 0x80, 0x7F      # subids; the rest are items
+WHEN_CLEAR, PERSON, EXIT, LIGHT = 0x40, 0x80, 0x7F, 0x7E      # subids; the rest are items
 BAIT = 0x47
 HUNDRED = 0x0C                                   # the game's number for 100 Rupees
 
@@ -630,6 +632,8 @@ main:                       ; d = this object
     jp nz,person
     cp ${EXIT:x}
     jp z,exit
+    cp ${LIGHT:x}
+    jr z,light
 
     call $1956              ; an item: getThisRoomFlags
     and ${ITEM_FLAG:x}
@@ -676,6 +680,19 @@ make:
     ld (hl),a
 here:
     call $21FD              ; objectCopyPosition
+    jp $3AD9
+
+light:                      ; a dark room, but not for long
+    ld a,($C4AB)            ; wPaletteThread_mode
+    or a
+    ret nz
+    ld e,$46
+    ld a,(de)
+    inc a
+    ld (de),a
+    cp 64
+    ret c
+    call $31FB              ; brightenRoom
     jp $3AD9
 
 exit:                       ; the piece takes Link outside

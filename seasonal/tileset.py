@@ -166,7 +166,7 @@ class Tileset:
             return "sand"
         if self.regions[room] == GRAVEYARD:
             return "paving"
-        if (x, y) in self.top and (x, y) not in self.inner:
+        if (x, y) in self.top and not (self._wooded(x, y) and (x, y) in self.inner):
             return "grass" if self._wooded(x, y) else "dirt"
         if s not in GROUNDS:
             return None
@@ -308,8 +308,11 @@ class Tileset:
                 return False, False, self.whole("main", 0xE8)
             if at in self.big:
                 return False, False, self._big_tree(at)
-            if at in self.inner:   # nobody walks up here: trees or rocks
-                return False, False, self.whole("main", 0xCB if self._wooded(x, y) else 0x64)
+            if at in self.inner and self._wooded(x, y):
+                return False, False, self.whole("main", 0xCB)
+            if at in self.inner:   # mountain tops: bare ground, a few boulders
+                boulder = hashlib.md5(bytes((x, y, 0))).digest()[0] % 6 == 0
+                return False, False, self.whole("main", 0x64) if boulder else self._ground(x, y)
             return False, False, self._plateau(x, y) if at in self.top else self._cliff(x, y)
         if s in WATERS:
             deep = all((x + i, y + j) in self.water or self.at(x + i, y + j) is None

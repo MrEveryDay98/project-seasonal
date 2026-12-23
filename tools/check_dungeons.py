@@ -15,7 +15,8 @@ import sys
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
 from playtest import COLLISION, Game, HEALTH, ITEM_B, QUEST, TEXT_ACTIVE  # noqa: E402
 from seasonal.dungeons import (BLOCK_DOOR, BLOCK_STAIRS, BOSSES, CELLAR_ITEM_AT, DOOR_AT, FALSE_WALL, GANON,  # noqa: E402
-                               LADDERS, LIFE_OR_MONEY, MOAT, NOTHING, SIDES, STEP, TRIFORCE, Levels, fit, person)
+                               KEY, LADDERS, LIFE_OR_MONEY, MOAT, NOTHING, SIDES, STEP, TRIFORCE, Levels, fit,
+                               person)
 from seasonal.items import BAIT, ITEMS, LADDER, MAGIC_KEY  # noqa: E402
 from seasonal.nesrom import NesRom  # noqa: E402
 from seasonal.tileset import DOORS  # noqa: E402
@@ -105,6 +106,7 @@ class Dungeon(Game):
         self.heal()
         self.place(*self.item_place(key))
         self.gb.tick(40, True)
+        self.told = bool(self.gb.memory[TEXT_ACTIVE])
         self.close_text()
         return bool(self.flags() & 0x20)
 
@@ -183,6 +185,7 @@ def check_room(g, key):
     g.close_text()
     if room["item"] in ITEMS and room["item"] not in (NOTHING, TRIFORCE):
         g.check(f"{name}: item {room['item']:02x}", g.take_item(key) or g.take_item(key))
+        g.check(f"{name}: a message about it, unless it is a key", g.told == (room["item"] != KEY))
         g.enter(*key)
         g.check(f"{name}: no chest of the other game when Link is back",
                 0xF0 not in m[0xCF00:0xCFA0])

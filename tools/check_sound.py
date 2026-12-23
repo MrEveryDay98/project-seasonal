@@ -11,7 +11,7 @@ import sys
 import gb_apu
 import nes_apu
 from playtest import QUEST
-from soundlab import Lab, options
+from soundlab import STOP_SOUNDS, Lab, options
 from seasonal import music, nesmusic, nessound, quests, soundcode
 from seasonal.nesrom import NesRom
 
@@ -28,6 +28,7 @@ SONGS = {
     music.LAST_FANFARE: ("ganon", (nes_apu.SONG, 0x02), 185),
     0x4C: ("item", (nes_apu.SONG, 0x08), 84),
 }
+HIT = 0x4E
 failed = 0
 
 BANK = 0x4000
@@ -137,6 +138,47 @@ def behaviour(lab):
     check("every number can be played", not any(m[a] for a in range(0xC06D, 0xC075)))
 
 
+def heard(lab):
+    """A blow that lands, a Rupee and a heart are heard whatever else is to be heard."""
+    lasting = {"beam": music.BEAM, "low hearts": music.BEEP, "something taken": music.TAKEN,
+               "a clink": music.CLINK, "a kill": music.KILLED, "a blow": HIT, "a rupee": music.RUPEE}
+
+    m, blows, rupees = lab.gb.memory, 2, 3      # and the channels they have
+
+    def start(before, after, wait):
+        """How far each channel has read its data in the first frames of `after`, which is asked
+        for `wait` frames after `before`."""
+        lab.quiet()
+        lab.ask(STOP_SOUNDS)
+        lab.gb.tick(5, False)
+        for n in before:
+            lab.ask(n)
+        lab.gb.tick(wait, False)
+        for n in after:
+            lab.ask(n)
+        out = []
+        for _ in range(12):
+            lab.gb.tick(1, False)
+            out.append([m[0xC06D + c] and (m[0xFFDA + c], m[0xFFE2 + 2 * c], m[0xFFE3 + 2 * c]) for c in range(8)])
+        return out[2:]                          # it may take a frame to be read
+
+    for setting in (0, 1):
+        m[options.AT["sound"]] = setting
+        look = "NES" if setting else "Seasons"
+        for name, number, c in (("a blow", HIT, blows), ("a rupee", music.RUPEE, rupees), ("a heart", 0x57, blows)):
+            alone = [s[c] for s in start([], [number], 3)]
+            bad = {what for what, n in lasting.items() for wait in (2, 5, 9) if n != number
+                   and [s[c] for s in start([n], [number], wait)] != alone}
+            check(f"{look}: {name} is heard after anything else {bad or ''}", alone[0] and not bad)
+        blow, rupee = ([s[c] for s in start([], [n], 3)] for n, c in ((HIT, blows), (music.RUPEE, rupees)))
+        for more in ([], [music.BEAM], [music.BEEP]):
+            for order in ([HIT, music.RUPEE, *more], [*more, music.RUPEE, HIT]):
+                got = start([], order, 3)
+                check(f"{look}: together, both are heard: {bytes(order).hex(' ')}",
+                      [s[blows] for s in got] == blow and [s[rupees] for s in got] == rupee)
+    lab.gb.memory[options.AT["sound"]] = 1
+
+
 def others(lab):
     """The tracks of the other ROMs: they play, and go on playing."""
     for value, name, numbers in (music.AGES, "ages", music.AGES_TRACKS), (music.AWAKENING, "awakening",
@@ -154,6 +196,7 @@ def main():
     second = [n for n in (soundcode.ENGINE, *range(0x3A, 0x3F), soundcode.BANK, *music.BANKS)
               if lab.rom[n * BANK:][:BANK] != lab.rom[(n + quests.SECOND) * BANK:][:BANK]]
     check(f"the second quest has the same sound; other banks: {second}", not second)
+    heard(lab)
     if QUEST == 2:                         # the emulator cannot watch its banks, but they are the same
         sys.exit(failed > 0)
     lab.watch()

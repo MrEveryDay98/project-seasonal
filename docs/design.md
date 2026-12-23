@@ -248,7 +248,7 @@ hand out the same things. Better kinds are never replaced by worse ones.
 | rod | swings, and shoots a beam; with the book the beam burns where it hits |
 | rings | half and a quarter of the harm, and a blue or red tunic. They are worn at once; the ring menu is not used |
 | potions | save Link once or twice when his hearts run out, like Seasons' own potion, instead of being drunk from the menu |
-| keys | one count for all levels, so a key from a shop opens any lock |
+| keys | one count for all levels, so a key from a shop opens any lock. Taking one shows no message |
 | magical key | opens locked doors and uses up no small keys (hook at 06:433B) |
 | bait | lies on the ground for 765 frames, one at a time, and draws Octoroks, Moblins, Goriyas, Vire and Keese. It is only used up by the hungry Goriya |
 | raft, ladder, book, silver arrows and others without a counterpart | treasure flags that Seasons leaves unused, saved with the file |
@@ -283,9 +283,16 @@ hand out the same things. Better kinds are never replaced by worse ones.
 - What each shield stops is Seasons' own table. Seasons only asks whether a shot touches the
   shield's box, so some from the side were stopped too. A hook at 07:42B4 also asks
   whether the shot flies towards the side he faces.
-- A Like Like only eats the magical shield, and leaves the small one. Shops sell the magical
+- While he uses his sword nothing is stopped, as on the NES. In Seasons the blade knocks rocks,
+  arrows and bones away, which looks as if he blocked them; their rows in the table at 07:6940
+  (what a shot takes notice of) now have only Link and his shield. His pictures with the sword
+  drawn show no shield in Seasons, and that has stayed.
+- A Like Like only eats the magical shield, and leaves the small one. It lets go of Link without
+  eating if he presses buttons 19 times within its 90 frames, which is Seasons' rule. Shops sell the magical
   one to anybody who does not have it, by level and not by treasure.
-- `tools/check_shield.py` shoots at him from four sides while he faces four ways.
+- `tools/check_shield.py` shoots at him from four sides while he faces four ways,
+  and into his face in the middle of a swing and of a thrust. It also leads a Like Like to him
+  from each side.
 
 ## Saved games
 
@@ -415,6 +422,12 @@ setting. Everything is read from the ROMs when building.
   fanfares, then MUSIC. A number without an entry stays Seasons'. $FF (KEEP) means the piece of
   the room (CC62). A looping piece that already plays is not started again: so the title
   goes on where the story was, and a boss does not interrupt its level.
+- **What is heard when two sounds meet.** The effects share a few channels, and a sound of less
+  importance than the one that plays is dropped. In Seasons the sword's beam (60 frames), the
+  beep of low health, a clink and a small thing taken outrank the blow that lands and the
+  rupee. `_make_way` changes the numbers in Seasons' own lists: beam and beep give way to
+  everything, and rupees have the second square channel, as on the NES, so that a blow in the
+  same frame does not replace them. Fanfares and the secret's jingle still come first.
 - **After a change of the settings** call `refresh`: `ld e,$64`, `ld hl,` its address,
   `call $008A`. The build gives the address as `ts.sound_labels["refresh"]`. It starts the
   music again if it is another piece now, and does nothing otherwise. Sounds need nothing.
@@ -435,7 +448,8 @@ setting. Everything is read from the ROMs when building.
 - Number $D6 is ours: the fanfare in the last level, $10 for everyone but the NES.
 - Space: banks $64 (code, tables) to $70 (with all four ROMs), $71 free; 00:3FD8-3FFF; WRAM
   C085 (last music asked for) and C086 (our piece), which Seasons does not touch.
-- `tools/check_sound.py` compares the built ROM with the NES driver in a 6502 emulator. In
+- `tools/check_sound.py` compares the built ROM with the NES driver in a 6502 emulator, and
+  asks for a blow, a rupee and a heart while each longer sound plays. In
   `tools/soundlab.py`, hooks must sit on the first byte of an instruction: PyBoy puts a
   breakpoint there, and on an operand or a table that changes the program.
 

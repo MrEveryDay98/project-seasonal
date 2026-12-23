@@ -324,8 +324,9 @@ def wind(roms):
 
 
 def fill(g):
-    """Pick up every item as a treasure on the ground."""
+    """Pick up every item as a treasure on the ground. Only a key says nothing."""
     m = g.gb.memory
+    key = 0x19
     for n, i in ITEMS.items():
         g.go(FIELD, 0x68, 0x78)
         a = next(a for a in range(0xD240, 0xE040, 0x100) if not m[a])
@@ -336,7 +337,7 @@ def fill(g):
         g.gb.tick(40, True)
         said = g.read()
         g.gb.tick(30, True)
-        g.check(f"picking up item {n:02x}, {i.name}", said and g.has(i.treasure))
+        g.check(f"picking up item {n:02x}, {i.name}", bool(said) == (n != key) and g.has(i.treasure))
 
 
 def using(roms):

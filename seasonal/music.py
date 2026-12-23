@@ -108,10 +108,43 @@ class Library:
         return out + b"".join(self.heads)
 
 
-def _importance(gb, number):
-    """How important Seasons thinks a sound is: a less important one cannot interrupt it."""
+def _voices(gb, number):
+    """Where the list of a sound's channels is, and its bytes: channel, and how important it is."""
     at = int.from_bytes(gb.read(soundcode.ENGINE, POINTERS + 3 * number + 1, 2), "little")
-    return gb.read(soundcode.ENGINE, at, 1)[0] >> 4
+    out = []
+    while (byte := gb.read(soundcode.ENGINE, at + 3 * len(out), 1)[0]) != 0xFF:
+        out.append(byte)
+    return at, out
+
+
+def _importance(gb, number):
+    """How important a sound is: a less important one cannot interrupt it."""
+    return _voices(gb, number)[1][0] >> 4
+
+
+BEAM, BEEP, TAKEN, CLINK, RUPEE, KILLED = 0x5D, 0x60, 0x5E, 0x50, 0x61, 0x73
+
+
+def _make_way(gb):
+    """What Link does is always heard.
+
+    The effects share a channel, and Seasons lets the sword's beam (a whole second), the beep
+    of low health and a few more silence the blow that lands and the Rupee that is taken
+    meanwhile. Here the beam and the beep give way to everything, a clink and a small thing
+    taken are worth as much as any other, and Rupees have the other square channel, as on
+    the NES.
+    """
+    for number in range(MUSIC_NUMBERS, soundcode.NUMBERS):
+        at, voices = _voices(gb, number)
+        for i, byte in enumerate(voices):
+            channel, importance = byte & 15, byte >> 4
+            if number in (BEAM, BEEP):
+                importance = 0
+            elif number in (TAKEN, CLINK) or channel == 2 and importance == 0:
+                importance = 1
+            if number == RUPEE:
+                channel = 3
+            gb.write(soundcode.ENGINE, at + 3 * i, bytes([importance << 4 | channel]))
 
 
 POINTERS = 0x57CF                             # bank $39: for each number a bank and a list of channels
@@ -131,7 +164,9 @@ def _nes(gb, rom, library):
     for number, name in NES_SOUNDS.items():
         music = number < MUSIC_NUMBERS or number == LAST_FANFARE
         sounds[number] = library.add(("nes sound", name, music), nesmusic.song(driver, name, waveform)
-                                     if music else piece(name), music, 0 if music else _importance(gb, number))
+                                     if music else piece(name), music,
+                                     # a kill has the same channel as the Rupee that comes of it
+                                     0 if music else 1 if number == KILLED else _importance(gb, number))
     return songs, sounds
 
 
@@ -189,6 +224,7 @@ def _nes_piece(driver, name, waveform):
 def install(gb, rom, ages=None, awakening=None):
     """`rom` is the NES ROM; `ages` and `awakening` are paths or None. Returns the labels of
     soundcode.py and the values that the music setting can have."""
+    _make_way(gb)
     library, waveforms = Library(), [nesmusic.TRIANGLE]
     songs = {}
     songs[NES], sounds = _nes(gb, rom, library)

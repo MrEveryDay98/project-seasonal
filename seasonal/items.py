@@ -75,7 +75,7 @@ def _items():
     item(0x16, "Compass", COMPASS, 0, 0x41, 2)
     item(0x17, "Map", MAP, 0, 0x40, 2)
     item(0x18, "Rupee", RUPEES, 0x01, 0x28, 0)
-    item(0x19, "Key", SMALL_KEY, 1, 0x42, 0, "It opens one lock, wherever it is.")
+    item(0x19, "Key", SMALL_KEY, 1, 0x42, 0)
     item(0x1A, "Heart Container", HEART_CONTAINER, 0x04, 0x3B, 2)
     item(0x1B, "Triforce Piece", TRIFORCE_PIECE, 0, 0x51, 2)       # param: piece 0-7
     item(0x1C, "Magical Shield", SHIELD, 2, 0x14, 2, "It stops magic, too.")
@@ -299,8 +299,9 @@ def wrap(words, first=""):
 
 
 # Lines of the game that suit an item as they are.
+NO_TEXT = 0xFF
 OWN_LINES = {0x01: 0x1C, 0x0F: 0x02, 0x16: 0x19, 0x17: 0x18, 0x18: 0x01,
-             0x1A: 0x16, 0x1D: 0x22, 0x1E: 0x23}
+             0x19: NO_TEXT, 0x1A: 0x16, 0x1D: 0x22, 0x1E: 0x23}
 
 
 def _objects(gb, words):

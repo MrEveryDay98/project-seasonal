@@ -3,12 +3,16 @@
 It stops what comes from the side he faces while his hands are free. Everything about
 what a shield can stop is still Seasons', which only wants to be told that it is up. A
 new file has the small one; a Like Like eats the magical one and leaves the small one.
+
+While he swings his sword nothing is stopped, as on the NES: the shield is down, and the
+blade does not knock shots out of the air as it does in Seasons.
 """
 from .asm import assemble
 
 BANK, CODE = 0x5D, 0x4100                  # shared with the settings
 TREASURE = 1
 OWNED, LEVEL, UP = 0xC692, 0xC6A9, 0xCC89
+SHOTS_MEET = 0x6940                        # bank 7: what each kind of shot takes notice of, a bit each
 
 
 def install(gb):
@@ -95,6 +99,9 @@ up:
     ret""", 0x7F40)
     gb.write_free(7, 0x7F40, facing)
     gb.write(7, 0x42B4, b"\xCD\x40\x7F", expect=b"\xFA\x89\xCC")
+    # Rocks, arrows and bones only meet Link and his shield, not what he has in his hands
+    for shot in (0x18, 0x1A, 0x1C):
+        gb.write(7, SHOTS_MEET + 4 * shot, b"\x0F\0\0\0", expect=b"\xFF\x11\0\0")
     # He looks as he does with a shield on his arm, not as if he held it out all the time
     gb.write(6, 0x45AC, b"\x18", expect=b"\x28")
     gb.write(6, 0x45E2, b"\x18\x0C", expect=b"\xFA\x81")

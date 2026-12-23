@@ -207,7 +207,7 @@ def wares(g, world, check):
           and shield not in m[0xC680:0xC692])
     check("only one shield", g.ask(left - 4) == 0)
     check("bombs for 20, twice", g.ask(middle) + g.ask(middle) == 40 and g.has(bombs))
-    check("arrows for 80", g.ask(right) == 80 and g.has(arrows))
+    check("arrows for 80, once", g.ask(right) + g.ask(right) == 80 and g.has(arrows))
     digits = [m[0x99A0 + i] for i in range(20)]
     g.press("start", wait=90)
     g.press("start", wait=90)

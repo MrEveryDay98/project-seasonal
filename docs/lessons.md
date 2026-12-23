@@ -169,6 +169,7 @@ Scripts that press buttons in an emulator did nearly all the testing. The full s
 - **Reading memory at the wrong moment.** Wait until the normal memory bank is in, or objects read as garbage.
 - **Test setup that skips the game's own steps.** Setting hearts or items by hand can miss flags that the game sets along the way.
 - **A win counted too early.** An empty room also happens when Link falls down the stairs. Check where he is as well.
+- **A test that relies on chance.** One monster only grabbed Link because it happened to walk his way. Steer it to him, from every side.
 - **Hidden build errors.** Piping a build into `tail` hides its failure, and you then test the old ROM. Use `set -o pipefail` and compare checksums.
 
 ### Rare faults
@@ -181,12 +182,14 @@ Scripts that press buttons in an emulator did nearly all the testing. The full s
 
 ## Bugs worth remembering
 
-The first two were in ROMs already given to the user, after every check had passed.
+The first two were in ROMs already given to the user, after every check had passed. The user found the third and fourth by playing.
 
 | Symptom | Cause | Lesson |
 | --- | --- | --- |
 | Now and then a boss could not be beaten | A head's setup code called other routines, then used `b` and `h` as if they still held their old values. Rarely, the head came loose before the fight | List what each call changes. Search all similar code for the same pattern |
 | Opened chests stood in rooms after an item was taken (20 rooms in the first quest) | The engine's own chest list still applied to our room numbers | Go back into rooms after changing them, and compare again |
+| Blows and rupees were now and then silent | Sounds share channels, and the engine drops one that ranks below what is playing. The sword's beam held the channel for a second | Every sound had been tested alone. Test them on top of each other |
+| Link seemed to block while he swung his sword | The shield was down, and the test proved it, but the engine's blade also knocks shots away | Test what the player sees, not the flag behind it |
 | The build stopped once *Ages* and *Awakening* were added | New code had a fixed address, and longer art lists reached it | Build every variant after each change of layout |
 | A locked door in Level 1 stopped opening | A table's row size was changed, but one level's table lay outside the main block | Search for every user of a table before changing its shape |
 | Link was trapped by walls that open from one side only | The engine has no such wall, and the first version opened it at the wrong time | Test both directions, and arriving as well as leaving |

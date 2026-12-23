@@ -3,7 +3,7 @@ import random
 
 import pytest
 
-from seasonal import caves  # noqa: E402
+from seasonal import caves, enemies  # noqa: E402
 from seasonal.art import decompress
 from seasonal.gbrom import GbRom
 from seasonal.tileset import compress_layouts, decompress_layout
@@ -75,3 +75,40 @@ def test_graphics_decompression():
     gb.write(5, 0x7FFF, b"a")
     gb.write(6, 0x4000, b"b")
     assert decompress(gb, 0x05, 0x7FFF, 2) == b"ab"
+
+class OneRoom:
+    """A screen of open ground with one square of something else."""
+    def __init__(self, monsters, square=None, attrs=0):
+        self.monsters, self.square, self.flags = monsters, square, attrs
+        self.layouts = [bytes([4] * 15 + [0]) * 5 + bytes([0x4A] + [4] * 14 + [0])
+                        + bytes([4] * 15 + [0]) * 5]
+
+    def overworld_room(self, room):
+        return {"monsters": self.monsters}
+
+    def attrs(self, level, room):
+        return [self.flags]
+
+    def at(self, x, y):
+        return self.square if (x, y) == (0, 5) and self.square else min(enemies.GROUNDS)
+
+
+def objects(*args):
+    r = OneRoom(*args)
+    return enemies.room_objects(r, r, 0)
+
+
+def test_monsters_are_grouped_by_kind():
+    assert objects([]) == b"\xFF"
+    assert objects([7, 8, 7]) == bytes([0xF6, 2 << 5, 9, 0, 0xF6, 1 << 5, 9, 1, 0xFF])
+
+
+def test_every_nes_overworld_monster_has_a_counterpart():
+    assert set(enemies.KINDS) == {1, 2, 3, 4, 7, 8, 9, 0xA, 0xD, 0xE, 0xF, 0x10, 0x1A, 0x21}
+
+
+def test_zora_needs_water_and_statues_become_armos():
+    water, statue = min(enemies.WATERS), min(enemies.ARMOS)
+    assert objects([], None, 8) == b"\xFF"
+    assert objects([], water, 8) == bytes([0xF7, 3, 8, 0, 0, 0, 0xFF])
+    assert objects([], statue) == bytes([0xF7, 1, 0x1D, 0, 0x4A, 4, 0xFF])

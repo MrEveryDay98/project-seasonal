@@ -74,6 +74,10 @@ FACE_ROWS = 1                  # how tall every cliff face is, in squares
 # half is solid.
 DOOR, DOOR_COLLISION = 0xE8, 0x0C
 
+# Ids the engine gives a meaning to. Water: thrown things sink and river Zoras come
+# up in it. Gravestone: a Ghini comes out when Link pushes it.
+WATER_IDS, GRAVE_ID = (0xFD, 0xFA), 0xD5
+
 OPEN_CAVES = {0x10}            # NES cave numbers that can be entered: the sword cave
 
 # Metatile ids by behaviour. INERT ids do nothing special in the engine, so they
@@ -571,8 +575,13 @@ class Tileset:
                 walk, dig, quads = self._square(room % 16 * W + x, room // 16 * ROWS + y)
                 key = walk, dig, tuple(quads)
                 if key not in table:
-                    door = (room % 16 * W + x, room // 16 * ROWS + y) in self.doors
+                    at = room % 16 * W + x, room // 16 * ROWS + y
+                    door = at in self.doors
                     pool = [DOOR] if door else digs if dig and digs else inert
+                    if self.at(*at) in WATERS and not walk:
+                        pool = [i for i in WATER_IDS if i not in table.values()]
+                    elif self.at(*at) in GRAVES:
+                        pool = [GRAVE_ID]
                     if not pool:
                         raise ValueError("out of metatile ids")
                     table[key] = pool.pop(0)

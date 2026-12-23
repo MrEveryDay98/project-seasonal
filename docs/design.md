@@ -41,6 +41,21 @@ space, so one column and two rows are spare. How to fill them is undecided.
 `oracles-disasm` has code for nearly the whole NES cast. No files were found
 for Patra or Lanmola, which will need writing.
 
+On the overworld (`seasonal/enemies.py`) the NES decides which monsters a screen
+has and how many. Each becomes its Seasons counterpart with Seasons' own
+behaviour, health and drops, placed on a random open square.
+
+- Zoras come up in any screen the NES gives a river Zora. Water has one of the
+  engine's water ids for this.
+- Every statue is a sleeping Armos, and pushing any gravestone wakes a Ghini.
+  Beating the Ghini that was there from the start beats the rest too.
+- Leevers only searched the area of a small room; they now use the whole screen.
+- Boulders are an extra kind of Seasons' boulder part that bounces down the screen
+  and starts again at the top. Its code is in the tail of bank $10.
+- The pond fairies are Seasons' great fairy.
+- Not carried over: on 20 NES screens monsters walk in from the edges one by one.
+  Here they are on the screen when it loads, as Seasons does it.
+
 ## Quest 2 numbering
 
 Quest 2 keeps some dungeons in swapped slots (slot 2 is shown as Level 3, and
@@ -101,9 +116,8 @@ so on). Cave indexes refer to slots; use `level_number` for display.
 
 ## Next
 
-1. Overworld enemies on the route to Level 1.
-2. The other caves: shops, gifts, secrets, warps.
-3. Level 1 through Aquamentus.
+1. The other caves: shops, gifts, secrets, warps.
+2. Level 1 through Aquamentus.
 
 ## Sources
 

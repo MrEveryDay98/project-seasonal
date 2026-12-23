@@ -56,6 +56,21 @@ class Game:
         # WRAM bank 1 is the normal one between frames.
         return m[GROUP], m[ROOM], m[LINK_Y], m[LINK_X]
 
+    def warp(self, room, y=0x58, x=0x78):
+        """Fade to an overworld screen, as if through a door."""
+        for i, v in enumerate((0x80 | 4, room, 0, y & 0xF0 | x >> 4, 3)):
+            self.gb.memory[0xCC63 + i] = v
+        self.gb.tick(150, True)
+
+    def monsters(self):
+        """(id, subid, state, y, x) of each live enemy."""
+        m = self.gb.memory
+        return [tuple(m[a + i] for i in (1, 2, 4, 0x0B, 0x0D))
+                for a in range(0xD080, 0xE080, 0x100) if m[a]]
+
+    def heal(self):
+        self.gb.memory[HEALTH] = self.gb.memory[HEALTH + 1]
+
     def place(self, y, x):
         self.gb.memory[LINK_Y] = y
         self.gb.memory[LINK_X] = x
@@ -108,6 +123,61 @@ def play_cave(g, check):
     g.press("down", hold=80, wait=200)
 
 
+def play_monsters(g, check):
+    """Fight on a few overworld screens. Link must have the sword."""
+    m = g.gb.memory
+    octorok, zora, ghini, armos, fairy = 0x09, 0x08, 0x17, 0x1D, 0x38
+
+    g.warp(0x67)
+    g.shot()
+    check("four Octoroks at the Level 1 crossroads", [f[0] for f in g.monsters()] == [octorok] * 4)
+    for _ in range(60):
+        alive = g.monsters()
+        if not alive:
+            break
+        g.heal()
+        m[LINK_Y], m[LINK_X], m[0xD008] = min(alive[0][3] + 14, 0xA0), alive[0][4], 0
+        g.press("b", wait=14)
+    check("the sword kills them", not g.monsters())
+    for d, x in (("right", 0xDC), ("left", 20)):
+        ahead = range(0xD8, 0xF0, 16) if d == "right" else (8, 24)
+        y = next(i * 16 + 8 for i in range(1, 10)
+                 if not any(g.solid(i * 16 + 8, c) for c in ahead))
+        g.heal()
+        g.place(y, x)
+        g.press(d, hold=50, wait=50)
+    check("they stay dead after a walk next door", g.state[1] == 0x67 and not g.monsters())
+
+    g.warp(0x2D)
+    g.shot()
+    check("a Zora in the river", zora in [f[0] for f in g.monsters()])
+    g.heal()
+    g.warp(0x08)
+    boulders = [a for a in range(0xD0C0, 0xE0C0, 0x100) if m[a] and m[a + 1] == 0x48]
+    g.shot()
+    check("three boulders on the mountain", len(boulders) == 3)
+    g.warp(0x39, 0x98, 0x68)
+    g.shot()
+    check("the fairy waits at her pond", [f[0] for f in g.monsters()] == [fairy])
+
+    g.warp(0x21, 0x68, 0x58)
+    g.heal()
+    g.place(0x48, 0x58)
+    before = len(g.monsters())
+    g.press("up", hold=60, wait=60)
+    g.shot()
+    check("pushing a gravestone wakes a Ghini",
+          before == 1 and [f[0] for f in g.monsters()] == [ghini] * 2)
+    g.warp(0x0B, 0x88, 0x78)
+    g.heal()
+    g.place(0x74, 0x88)
+    g.press("up", hold=30, wait=90)
+    g.shot()
+    check("touching a statue wakes one Armos",
+          sum(f[0] == armos and f[2] > 8 for f in g.monsters()) == 1 and not g.solid(0x68, 0x88))
+    g.heal()
+
+
 def main():
     g = Game(sys.argv[1])
     failures = 0
@@ -144,6 +214,7 @@ def main():
             g.press(way, hold=60, wait=60)
             g.shot()
             check(f"walk {way} into room {want:02x} (got {g.state[1]:02x})", g.state[1] == want)
+    play_monsters(g, check)
     if len(sys.argv) > 2:
         g.save_shots(sys.argv[2])
     g.close()

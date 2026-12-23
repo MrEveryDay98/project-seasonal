@@ -4,8 +4,8 @@ Rebuilds the original NES adventure inside the *Oracle of Seasons* engine, as a
 Game Boy Color ROM you build yourself from two ROMs you legally own.
 
 **Status:** the ROM builds, boots, and lets you walk the whole first-quest
-overworld and take the sword from the cave on the first screen. There are no
-enemies, dungeons or other items yet, and the other cave mouths are closed. The title screen and intro are still Seasons'.
+overworld, fight its monsters and take the sword from the cave on the first screen. There are no
+dungeons or other items yet, and the other cave mouths are closed. The title screen and intro are still Seasons'.
 
 No game assets live in this repository. ROMs and everything extracted from them
 are ignored by git; keep it that way.

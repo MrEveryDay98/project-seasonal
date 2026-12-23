@@ -8,7 +8,7 @@ The screen that changes the settings calls `refresh` (bank soundcode.BANK, in wh
 install() returns) after a change: the music that is playing then starts again, if the
 setting makes it another piece. A new setting of the sounds needs nothing.
 """
-from . import agesmusic, nesmusic, nessound, soundcode
+from . import agesmusic, awakening as awakening_music, nesmusic, nessound, soundcode
 from .options import SETTINGS
 from .soundcode import KEEP, LAST_FANFARE, MUSIC_NUMBERS, NUMBERS
 from .voices import Banks
@@ -40,6 +40,20 @@ AGES_TRACKS = {
     **{number: 0x12 + level for level, number in LEVELS.items() if level < 9},
     LEVELS[9]: 0x28,                          # the Black Tower
     BOSS: 0x35,                               # Ralph
+}
+
+# (bank, song). Seasons keeps the piece for Zelda, which has none that would fit.
+AWAKENING_SONGS = {
+    TITLE: (0x1B, 0x01), STORY: (0x1B, 0x01),
+    FILE_SELECT: (0x1E, 0x01),
+    OVERWORLD: (0x1B, 0x11),                  # with its opening
+    CAVE: (0x1E, 0x16), CELLAR: (0x1E, 0x11),
+    LEVELS[1]: (0x1E, 0x04), LEVELS[2]: (0x1E, 0x05), LEVELS[3]: (0x1E, 0x06),      # its own
+    LEVELS[4]: (0x1E, 0x07), LEVELS[5]: (0x1E, 0x2B), LEVELS[6]: (0x1E, 0x38),      # eight
+    LEVELS[7]: (0x1E, 0x3B), LEVELS[8]: (0x1E, 0x3A),                               # dungeons
+    LEVELS[9]: (0x1E, 0x02),                  # inside the egg
+    BOSS: (0x1E, 0x09), GANON: (0x1E, 0x13),
+    CREDITS: (0x1B, 0x1D), GAME_OVER: (0x1B, 0x03),
 }
 
 # number: a song, or one of the driver's sounds
@@ -132,6 +146,26 @@ def _ages(path, library):
     return out
 
 
+def _awakening(path, library, waveforms):
+    with open(path, "rb") as f:
+        rom = f.read()
+
+    def waveform(data):
+        if data not in waveforms:
+            waveforms.append(data)
+        return waveforms.index(data)
+    heads, out = {}, {}
+    for number, song in AWAKENING_SONGS.items():
+        if song not in heads:
+            made = awakening_music.song(rom, *song, waveform)
+            voices = [(v.channel, 0, *library.banks.voice(*v)) for v in made]
+            heads[song] = library.head(1 if made[0].loop is None else 2, voices)
+        out[number] = heads[song]
+    if len(waveforms) > 32:
+        raise ValueError("too many waveforms")
+    return out
+
+
 def _nes_piece(driver, name, waveform):
     if name == "silence":
         return nesmusic.silence()
@@ -161,6 +195,8 @@ def install(gb, rom, ages=None, awakening=None):
     last_piece = sounds.pop(LAST_FANFARE)
     if ages:
         songs[AGES] = _ages(ages, library)
+    if awakening:
+        songs[AWAKENING] = _awakening(awakening, library, waveforms)
 
     def table(numbers, size):
         return bytes(numbers.get(n, 0) for n in range(size))

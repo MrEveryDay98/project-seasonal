@@ -345,20 +345,27 @@ hand out the same things. Better kinds are never replaced by worse ones.
   come up from behind them.
 - `tools/check_title.py` boots with and without touching a button.
 
+## Settings (`seasonal/options.py`)
+
+- Four bytes at C4BC: look, sword, music, sound. 0 is always "as in Seasons". Seasons does
+  not touch these bytes. They are stored after the last file (SRAM BFF0) with a mark and
+  a sum, read right after the sound starts (hook at the call of initSound in bank 3), and hold
+  for the title and all files.
+- A stored value this ROM cannot do (no Ages given, say) counts as 0.
+- `build --settings look=nes,sword=stab` decides what a new cartridge starts with;
+  `tools/check_options.py` tests keeping and spoiling.
+- With the NES look, maps, collision and behaviour stay the same. Keep art separate from
+  behaviour: same tile layout for either set, no graphics addresses buried in game logic.
+
+### Banks
+
+$5D settings; $64-$71 music and sounds; $72-$7F NES scenery; $44-$47, $49-$4B, $4D-$4F, $51, $53,
+$56, $57, $5A, $5E, $5F, $61-$63 NES sprites.
+
 ## Next
 
-1. The second quest: its levels are read (`--quest 2`) but not built, and a finished file
-   starts the first one again.
-2. The title screen is still that of Seasons.
-
-### Later, once the whole game works
-
-- An option on the main menu to play with the NES game's own graphics only: Link,
-  monsters, items and all scenery (overworld, caves, dungeons), read from the
-  user's NES ROM at build time. The maps, collision and behaviour stay the same. It is a choice in the running game, so
-  both sets of graphics must be in the ROM. New code should therefore keep art
-  separate from behaviour: same tile layout for either set, no graphics addresses
-  buried in game logic.
+The second quest: its levels are read (`--quest 2`) but not built, and a finished file starts
+the first one again.
 
 ## Sources
 

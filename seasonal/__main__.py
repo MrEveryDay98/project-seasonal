@@ -3,7 +3,7 @@ import json
 import os
 import sys
 
-from . import build, render, width
+from . import build, options, render, width
 from .nesrom import NesRom, RomError
 from .world import COLS, World
 
@@ -22,6 +22,9 @@ def main():
     art.add_argument("--ages", metavar="ROM", help="Oracle of Ages, for Patra, the book and the bait")
     art.add_argument("--awakening", metavar="ROM",
                      help="Link's Awakening DX 1.2, for Lanmola, the rod and the letter")
+    ap.add_argument("--settings", default="", metavar="NAME=VALUE,...",
+                    help="what the settings start out as: " + "; ".join(
+                        f"{n}={'|'.join(v)}" for n, v in options.SETTINGS.items()))
     args = ap.parse_args()
     try:
         rom = NesRom.load(args.nes_rom)
@@ -37,7 +40,8 @@ def main():
             ap.error("build needs both ROMs: NES first, then Seasons")
         try:
             data, ts = build.build(world, args.seasons_rom,
-                                   dict(style=args.boss_art, ages=args.ages, awakening=args.awakening))
+                                   dict(style=args.boss_art, ages=args.ages, awakening=args.awakening),
+                                   options.parse(args.settings))
         except (OSError, ValueError) as e:
             sys.exit(f"error: {e}")
         with open(os.path.join(args.out, "seasonal.gbc"), "wb") as f:

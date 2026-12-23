@@ -218,7 +218,8 @@ hand out the same things. Better kinds are never replaced by worse ones.
 
 | NES item | Here |
 |---|---|
-| swords, shields, boomerangs, bombs, rod, bracelet, recorder, letter, map, compass, rupees, hearts | the Seasons item nearest to it |
+| shields | always up, never on a button: see below |
+| swords, boomerangs, bombs, rod, bracelet, recorder, letter, map, compass, rupees, hearts | the Seasons item nearest to it |
 | candle | throws one flame, an ember seed's: blue once a screen, red as often as you like. Needs no seeds and opens no seed menu |
 | bow and arrows | an arrow costs a rupee and needs both bow and arrows; silver ones do twice the harm |
 | rod | swings, and shoots a beam; with the book the beam burns where it hits |
@@ -238,8 +239,9 @@ hand out the same things. Better kinds are never replaced by worse ones.
   game's own icons. The recorder is drawn for this project
   (`drawings.py`). With `--ages` the book and the bait,
   and with `--awakening` the rod (also in Link's hand) and the letter, come from those games. They go into gaps of an icon sheet (1B:7A20).
-- The third page of the menu showed essences, the season and pieces of heart. Now it has
-  the Triforce and "save".
+- The menu has two pages instead of three (`pause.py`): what goes on the buttons, and all
+  the rest, which is what Link carries for good, the Triforce and SAVE. Rings, the season and
+  pieces of heart are gone. The second page is laid out by code in bank $5D.
 - Words replace lines of Seasons that this game never shows (`UNUSED`), in their space.
 - Code: banks $06 (from $7800: candle, bait, bow, rings, potions) and $07 (from $7900:
   bait, arrow, rod's beam, book). An arrow is item $28; the bait is treasure $04 and,
@@ -250,6 +252,23 @@ hand out the same things. Better kinds are never replaced by worse ones.
   are the same monster, and do.
 - `fitted` stops the build if a line of our text is wider than the box.
 - Gasha seeds, the ring menu, tree seeds, Maple and seasons are never given or called.
+
+## The shield (`seasonal/shield.py`)
+
+- Link has the small one from the start and it takes no slot. It is up unless he swims, rides,
+  carries something or is using an item. An older file loses the shield from its bag.
+- What each shield stops is Seasons' own table. Seasons only asks whether a shot touches the
+  shield's box, so some from the side were stopped too. A hook at 07:42B4 also asks
+  whether the shot flies towards the side he faces.
+- A Like Like only eats the magical shield, and leaves the small one. Shops sell the magical
+  one to anybody who does not have it, by level and not by treasure.
+- `tools/check_shield.py` shoots at him from four sides while he faces four ways.
+
+## Saved games
+
+Seasons' own: three files with two copies each and a sum. `tools/check_saves.py` goes through
+the menus with buttons and restarts the emulator from the cartridge's memory each time:
+save and go on, save and quit, no save, dying, copy, erase, one or both copies spoilt.
 
 ## Secrets and ways across (`seasonal/secrets.py`)
 
@@ -351,6 +370,11 @@ hand out the same things. Better kinds are never replaced by worse ones.
   not touch these bytes. They are stored after the last file (SRAM BFF0) with a mark and
   a sum, read right after the sound starts (hook at the call of initSound in bank 3), and hold
   for the title and all files.
+- SETTINGS (`settings.py`) takes the place of the game link in the list of files, and of SECRETS
+  on an empty file, in bank 2 at 4AE9 with the rest in bank $5D. Its letters are cut out of
+  Seasons' signs.
+- The thrust (`stab.py`) keeps Seasons' sword object and moves it straight out for 14 frames. There
+  is no charging and no spin, and any sword shoots at full health.
 - A stored value this ROM cannot do (no Ages given, say) counts as 0.
 - `build --settings look=nes,sword=stab` decides what a new cartridge starts with;
   `tools/check_options.py` tests keeping and spoiling.

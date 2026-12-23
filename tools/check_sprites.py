@@ -16,7 +16,7 @@ import sys
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)),
                 os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
 from check_colours import hardware, plain                       # noqa: E402
-from playtest import Game                                       # noqa: E402
+from playtest import Game, QUEST                                       # noqa: E402
 from seasonal import caves, dungeons, nespictures as pictures, nessprites, options  # noqa: E402
 from seasonal.items import BOMBS, BOOMERANG, ITEMS, OURS, ROD, SWORD, BOW, CANDLE, FLUTE, BAIT  # noqa: E402
 from seasonal.nesrom import NesRom                              # noqa: E402
@@ -36,7 +36,7 @@ class Watch:
         self.m = self.g.gb.memory
         self.tables = [nessprites.table(nes, level) for level in range(10)]
         self.extras = nessprites.extras(nes)
-        self.palettes, self.rows = palettes(World(nes)), rows()
+        self.palettes, self.rows = palettes(World(nes, QUEST)), rows()
         self.wrong, self.miscoloured, self.unknown = {}, {}, {}    # what: [times, the first place]
         self.seen, self.crowded, self.where = 0, 0, ""
         self.g.new_game()
@@ -206,7 +206,7 @@ def main():
     if a.what in (None, "overworld"):
         overworld(w)
     if a.what in (None, "levels"):
-        levels(w, World(nes))
+        levels(w, World(nes, QUEST))
     if a.what in (None, "caves"):
         visits(w)
     if a.what in (None, "items"):

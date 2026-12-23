@@ -9,7 +9,7 @@ import sys
 from PIL import Image
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
-from playtest import GROUP, Game  # noqa: E402
+from playtest import GROUP, Game, QUEST  # noqa: E402
 from seasonal.gbrom import GbRom  # noqa: E402
 from seasonal.nesrom import NesRom  # noqa: E402
 from seasonal.options import LOOK  # noqa: E402
@@ -61,7 +61,7 @@ def draw_room(game, layout, im, at):
 
 
 def main():
-    world = World(NesRom.load(sys.argv[1]))
+    world = World(NesRom.load(sys.argv[1]), QUEST)
     ts = Tileset(world, GbRom.load(sys.argv[2]))
     g = Game(sys.argv[3])
     g.new_game()

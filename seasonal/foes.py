@@ -56,8 +56,8 @@ DUNGEON_KINDS = {
     0x28: Kind("Rope", 0x10, 0),
     0x2A: Kind("Stalfos", 0x31, 0),
     0x2B: Kind("Bubble", 0x15, 0, counts=False),
-    0x2C: Kind("Bubble", 0x15, 0, counts=False),
-    0x2D: Kind("Bubble", 0x15, 0, counts=False),
+    0x2C: Kind("blue Bubble", 0x15, 1, counts=False),
+    0x2D: Kind("red Bubble", 0x15, 2, counts=False),
     0x30: Kind("Gibdo", 0x12, 0),
     0x31: Kind("Dodongo", 0x79, 0),             # a room of three
     0x32: Kind("Dodongo", 0x79, 0, ((0x58, 0x98),)),

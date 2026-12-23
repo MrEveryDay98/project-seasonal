@@ -13,7 +13,7 @@ import sys
 from pyboy import PyBoy
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
-from playtest import COLLISION, HEALTH, LAYOUT, SWORD_LEVEL, TEXT_ACTIVE, Game  # noqa: E402
+from playtest import COLLISION, Game, HEALTH, LAYOUT, QUEST, SWORD_LEVEL, TEXT_ACTIVE  # noqa: E402
 from seasonal import caves, pause  # noqa: E402
 from seasonal.items import ITEMS  # noqa: E402
 from seasonal.nesrom import NesRom  # noqa: E402
@@ -305,7 +305,7 @@ def keys(g, world, check):
 
 
 def main():
-    world = World(NesRom.load(sys.argv[1]))
+    world = World(NesRom.load(sys.argv[1]), QUEST)
     g = Caves(sys.argv[2])
     failures = 0
 

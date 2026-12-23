@@ -782,7 +782,7 @@ def install(gb, world, rooms=()):
         "poses": data.add(bytes(frames)), "small": data.add(b"".join(map(data.pointer, small))),
         "magic": data.add(b"".join(map(data.pointer, magic)))})
     gb.write(BANK, CODE_AT, code)
-    _classes(gb, data)
+    _classes(gb, data, world.quest)
     gb.write(BANK, PAGES["rooms"] << 8, notes)
     if data.at + len(data.out) > PLACES or len(data.places) > 512:
         raise ValueError("the NES pictures do not fit in their bank")
@@ -805,8 +805,10 @@ def _tiles(gb, rom):
     return places
 
 
-def _classes(gb, data):
-    known = {"interactions": pictures.INTERACTIONS, "enemies": pictures.ENEMIES, "parts": pictures.PARTS,
+def _classes(gb, data, quest):
+    known = {"interactions": pictures.INTERACTIONS,
+             "enemies": {**pictures.ENEMIES, 0x10: pictures.rope(pictures.CYCLE if quest == 2 else 0)},
+             "parts": pictures.PARTS,
              "items": pictures.ITEMS}
     nothing = data.frames([pictures.NOTHING])
     for name in LOOKUPS:

@@ -39,7 +39,7 @@ def main():
         if not args.seasons_rom:
             ap.error("build needs both ROMs: NES first, then Seasons")
         try:
-            data, ts = build.build(world, args.seasons_rom,
+            data, ts = build.build(rom, args.seasons_rom,
                                    dict(style=args.boss_art, ages=args.ages, awakening=args.awakening),
                                    options.parse(args.settings))
         except (OSError, ValueError) as e:

@@ -161,6 +161,8 @@ class World:
 
     def person_text(self, level, person):
         """What an old man in a level says; `person` is his monster number."""
+        if person == 0x51:
+            return self._line(0x36)                # he wants life or money, whatever the level
         table = {1: 0x8A1B, 2: 0x8A1B, 5: 0x8A1B, 7: 0x8A1B, 9: 0x8A80}.get(level, 0x8A61)
         return self._line(self.rom.read(1, table + person - 0x4B, 1)[0])
 

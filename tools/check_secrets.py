@@ -11,7 +11,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
 from check_caves import INVINCIBLE, SMALL_KEYS, TREASURES, Caves  # noqa: E402
-from playtest import COLLISION, HEALTH, ITEM_B, LAYOUT  # noqa: E402
+from playtest import COLLISION, HEALTH, ITEM_B, LAYOUT, QUEST  # noqa: E402
 from seasonal import caves, items, secrets  # noqa: E402
 from seasonal.enemies import STATUE  # noqa: E402
 from seasonal.gbrom import GbRom  # noqa: E402
@@ -35,7 +35,7 @@ class Player(Caves):
     def __init__(self, roms):
         nes, seasons, built = roms
         super().__init__(built)
-        self.world = World(NesRom.load(nes))
+        self.world = World(NesRom.load(nes), QUEST)
         self.ts = Tileset(self.world, GbRom.load(seasons))
         self.entrances = caves.entrances(self.world)
         self.results, self.quiet = [], True

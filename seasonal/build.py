@@ -5,11 +5,12 @@ rooms, and every per-room table is indexed by group, so the original contents of
 those rooms can be blanked in place. New data goes into banks $40 and up.
 """
 from . import (bossart, caves, dungeons, enemies, foes, items, mapscreen, music, neslook,
-               nessprites, options, secrets, shield, stab, story, title)
+               nessprites, options, quests, second, secrets, shield, stab, story, title)
 from . import settings as settings_screen
 from .caves import write_layouts
 from .gbrom import GbRom
 from .tileset import BASE_GFX, REGION_PALETTES, Tileset, compress_layouts
+from .world import World
 
 GROUP = 4
 START_ROOM, START_Y, START_X = 0x77, 0x58, 0x68
@@ -28,10 +29,21 @@ def ptr(addr):
     return addr.to_bytes(2, "little")
 
 
-def build(world, seasons_path, boss_art=None, settings=None, tell=lambda done, what: None):
-    """`boss_art`: options for bossart.choose(). The extra ROMs in it lend pictures of
+def build(rom, seasons_path, boss_art=None, settings=None, tell=lambda done, what: None):
+    """The whole game, with both quests, from a NesRom and the path of Oracle of Seasons.
+    Returns the ROM and the tileset of the first quest.
+    `boss_art`: options for bossart.choose(). The extra ROMs in it lend pictures of
     items, too. `settings`: what a new cartridge starts with, see options.py.
     `tell` hears how far it is, from 0 to 1, and what is being made."""
+    first, ts = build_quest(World(rom, 1), seasons_path, boss_art, settings,
+                            lambda done, what: tell(done / 2, what))
+    second, _ = build_quest(World(rom, 2), seasons_path, boss_art, settings,
+                            lambda done, what: tell((1 + done) / 2, f"Second Quest: {what[0].lower() + what[1:]}"))
+    return quests.join(first, second).finish("SEASONAL"), ts
+
+
+def build_quest(world, seasons_path, boss_art, settings, tell):
+    """One of the quests as a game of its own."""
     boss_art = boss_art or {}
     tell(0, "Reading Hyrule from your NES game")
     gb = GbRom.load(seasons_path)
@@ -49,8 +61,10 @@ def build(world, seasons_path, boss_art=None, settings=None, tell=lambda done, w
     caves.install(gb, world, ts)
     enemies.install(gb, world, ts)
     tell(.22, "Building the nine levels")
-    levels = dungeons.install(gb, world, ts, (GROUP, START_ROOM, 0, 2, START_Y, START_X))
+    levels = dungeons.install(gb, world, ts)
     foes.install(gb, *art)
+    if world.quest == 2:
+        second.install(gb)
     tell(.28, "Drawing the map")
     mapscreen.install(gb, world, ts)
     tell(.32, "Writing down the music")
@@ -67,7 +81,8 @@ def build(world, seasons_path, boss_art=None, settings=None, tell=lambda done, w
     tell(.91, "Adding Zelda 1's characters")
     nessprites.install(gb, world, dungeons.monsters(world))
     _new_game(gb)
-    return gb.finish("SEASONAL"), ts
+    quests.install(gb)
+    return gb, ts
 
 
 def _tileset(gb, ts):

@@ -24,7 +24,7 @@ from check_foes import BLOW, BOSSES, FEED, FLUTE, ITEM_A, SHOTS, WAY, Arena, fig
 from check_foes import GANON as BY_SILVER  # noqa: E402
 from check_map import restart  # noqa: E402
 from check_secrets import Player, act  # noqa: E402
-from playtest import HEALTH, ITEM_B, SWORD_LEVEL, TEXT_ACTIVE, play_cave  # noqa: E402
+from playtest import HEALTH, ITEM_B, QUEST, SWORD_LEVEL, TEXT_ACTIVE, play_cave  # noqa: E402
 from seasonal import caves, ending, items, secrets  # noqa: E402
 from seasonal.build import START_ROOM  # noqa: E402
 from seasonal.dungeons import (BLOCK_DOOR, CELLAR_ITEM_AT, CLEAR, GANON, KEY, HEART,  # noqa: E402
@@ -181,7 +181,7 @@ class Stuck(Exception):
 
 class Hero(Arena):
     def __init__(self, nes, seasons, rom, talk=False):
-        world = World(NesRom.load(nes))
+        world = World(NesRom.load(nes), QUEST)
         super().__init__(rom, Levels(world))
         self.talk, self.notes, self.bombs_used = talk, [], 0
         self.outside = w = object.__new__(Player)       # the same game, played on the map
@@ -632,7 +632,7 @@ def main():
         i = args.index("--level")
         only = [int(args[i + 1])]
         del args[i:i + 2]
-    levels = Levels(World(NesRom.load(args[0])))
+    levels = Levels(World(NesRom.load(args[0]), QUEST))
     jobs = [(args[:3], n, talk) for n in sorted(only, reverse=True)]
     with multiprocessing.Pool() as pool:
         results = pool.map(play, jobs, 1)[::-1]

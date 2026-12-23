@@ -21,7 +21,7 @@ import sys
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)),
                 os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
-from playtest import Game                                       # noqa: E402
+from playtest import Game, QUEST                                       # noqa: E402
 from seasonal import dungeons, nescolors, nespictures, nessprites, options   # noqa: E402
 from seasonal.nesrom import NesRom                              # noqa: E402
 from seasonal.world import World                                # noqa: E402
@@ -132,7 +132,7 @@ class Nes:
 
 def record(path, out, part="1/1"):
     rom = NesRom.load(path)
-    world, shape, nes = World(rom), shapes(rom), Nes(path)
+    world, shape, nes = World(rom, QUEST), shapes(rom), Nes(path)
     first, parts = map(int, part.split("/"))
     notes = {}
     for level, room in rooms(world)[first - 1::parts]:
@@ -211,7 +211,7 @@ def show(sets):
 
 def compare(path, rom, *files):
     nes = NesRom.load(path)
-    world, shape = World(nes), shapes(nes)
+    world, shape = World(nes, QUEST), shapes(nes)
     levels, notes = dungeons.Levels(world), {}
     for file in files:
         with open(file) as f:

@@ -18,7 +18,7 @@ from collections import Counter
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from PIL import Image
 
-from playtest import TEXT_ACTIVE, Game
+from playtest import Game, QUEST, TEXT_ACTIVE
 from seasonal import caves, dungeons, items, nesrooms, options, title
 from seasonal.gbrom import GbRom
 from seasonal.nescolors import rgb555
@@ -405,7 +405,7 @@ def main():
     out = more[0] if more else None
     if out:
         os.makedirs(out, exist_ok=True)
-    world = World(NesRom.load(nes))
+    world = World(NesRom.load(nes), QUEST)
     ts = Tileset(world, GbRom.load(seasons))
     game = Game(rom)
     game.gb.tick(200, True)

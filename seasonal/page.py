@@ -10,7 +10,6 @@ import zipfile
 
 from . import bossart, build, gbrom, options
 from .nesrom import KNOWN_PRG, NesRom, RomError
-from .world import World
 
 SUFFIXES = ".nes", ".gbc", ".gb"
 LIMIT = 8 << 20                                  # no game that we want is as big
@@ -83,7 +82,6 @@ def make(folder, slots, settings, boss_art, tell):
     path = {s: os.path.join(folder, s + ".rom") for s in slots}
     art = dict(style=boss_art, ages=path.get("ages"), awakening=path.get("awakening"))
     try:
-        world = World(NesRom.load(path["nes"]), 1)
-        return build.build(world, path["seasons"], art, options.parse(settings), tell)[0]
+        return build.build(NesRom.load(path["nes"]), path["seasons"], art, options.parse(settings), tell)[0]
     except RomError as e:
         raise ValueError(str(e)) from e

@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
-from playtest import Game  # noqa: E402
+from playtest import Game, QUEST  # noqa: E402
 from dungeon_map import H, W, photograph  # noqa: E402
 sys.path.insert(0, __file__.rsplit("/", 2)[0])
 from seasonal.world import World  # noqa: E402
@@ -82,7 +82,7 @@ def caption(monsters, zora):
 
 def main():
     nes, rom, out = sys.argv[1:4]
-    world = World(NesRom.load(nes))
+    world = World(NesRom.load(nes), QUEST)
     n = os.cpu_count()
     with multiprocessing.Pool(n) as pool:
         found = {k: v for part in pool.map(photographs, [(rom, range(i, 128, n)) for i in range(n)])

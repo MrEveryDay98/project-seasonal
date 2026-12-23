@@ -16,7 +16,7 @@ import sys
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
 from check_dungeons import ENEMIES, Dungeon  # noqa: E402
-from playtest import HEALTH, ITEM_B, LINK_X, LINK_Y, SWORD_LEVEL, TEXT_ACTIVE  # noqa: E402
+from playtest import HEALTH, ITEM_B, LINK_X, LINK_Y, QUEST, SWORD_LEVEL, TEXT_ACTIVE  # noqa: E402
 from seasonal.dungeons import SPITTING, Levels  # noqa: E402
 from seasonal.foes import DUNGEON_KINDS, STATUE, WALLMASTER  # noqa: E402
 from seasonal.items import ARROWS, BOW, SILVER_ARROWS  # noqa: E402
@@ -260,7 +260,7 @@ def check_statues(g, key):
 
 def run(args):
     nes, rom, jobs = args
-    g = Arena(rom, Levels(World(NesRom.load(nes))))
+    g = Arena(rom, Levels(World(NesRom.load(nes), QUEST)))
     m = g.m
     m[SWORD_LEVEL], m[HEALTH + 1] = 2, 64
     for treasure in (5, BOMBS, FLUTE, BOW, ARROWS, SILVER_ARROWS):
@@ -284,7 +284,7 @@ def main():
         only = {int(n, 16) for n in args[i + 1].split(",")}
         del args[i:i + 2]
     nes, rom, picture = args[0], args[1], args[2] if len(args) > 2 else None
-    levels = Levels(World(NesRom.load(nes)))
+    levels = Levels(World(NesRom.load(nes), QUEST))
     where = {}
     for key in sorted(levels.rooms, key=lambda k: levels.level_of[k]):
         for number in levels.rooms[key]["monsters"]:

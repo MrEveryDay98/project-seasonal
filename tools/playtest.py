@@ -15,6 +15,8 @@ from pyboy import PyBoy
 GROUP, ROOM, LINK_Y, LINK_X = 0xCC49, 0xCC4C, 0xD00B, 0xD00D
 TEXT_ACTIVE, SWORD_LEVEL, ITEM_B = 0xCBA0, 0xC6AC, 0xC680
 LAYOUT, COLLISION, HEALTH = 0xCF00, 0xCE00, 0xC6A2
+NAME_TYPED = 4, 0xD7A0
+QUEST = int(os.environ.get("QUEST", 1))         # which one all these checks look at
 
 
 class Game:
@@ -45,6 +47,9 @@ class Game:
         self.press("a", wait=60)     # file 1
         self.press("a", wait=60)     # new game
         self.press("a", wait=30)     # one letter
+        if QUEST == 2:
+            for i, c in enumerate(b"ZELDA\0"):
+                self.gb.memory[NAME_TYPED[0], NAME_TYPED[1] + i] = c
         self.press("start", wait=30)  # jump to OK
         self.press("a", wait=90)
         self.press("a", wait=60)     # text speed

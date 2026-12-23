@@ -13,9 +13,9 @@ import os
 import sys
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
-from playtest import COLLISION, HEALTH, ITEM_B, TEXT_ACTIVE, Game  # noqa: E402
-from seasonal.dungeons import (BLOCK_DOOR, BLOCK_STAIRS, CELLAR_ITEM_AT, DOOR_AT, GANON,  # noqa: E402
-                               LADDERS, MOAT, NOTHING, SIDES, STEP, TRIFORCE, Levels, fit, person)
+from playtest import COLLISION, Game, HEALTH, ITEM_B, QUEST, TEXT_ACTIVE  # noqa: E402
+from seasonal.dungeons import (BLOCK_DOOR, BLOCK_STAIRS, BOSSES, CELLAR_ITEM_AT, DOOR_AT, FALSE_WALL, GANON,  # noqa: E402
+                               LADDERS, LIFE_OR_MONEY, MOAT, NOTHING, SIDES, STEP, TRIFORCE, Levels, fit, person)
 from seasonal.items import BAIT, ITEMS, LADDER, MAGIC_KEY  # noqa: E402
 from seasonal.nesrom import NesRom  # noqa: E402
 from seasonal.tileset import DOORS  # noqa: E402
@@ -26,7 +26,7 @@ NEAR = dict(N=(0x1C, 0x78), E=(0x58, 0xD8), S=(0x90, 0x78), W=(0x58, 0x18))
 ENEMIES, BOOMERANG = 0xCC30, 0x21
 INVINCIBLE, KNOCKED = 0xD02B, 0xD02D     # how long yet
 SOLID = {0xB0, 0x94, 0xB4, 0xF4}           # first tile of blocks, statues and water
-BOSSES = {*range(0x31, 0x3F), *range(0x41, 0x4A)} - {0x35, 0x36, 0x37}
+OPTION = 0xCBA5                           # which answer is marked
 FRAME = 0xCC00                            # counts the frames of the game
 OWNED, KEYS, RUPEES, MAX_BOMBS, CANDLE_LEVEL, PIECES = 0xC692, 0xC66E, 0xC6A5, 0xC6AB, 0xC6AE, 0xC6BB
 DARKNESS = 0xC4AE                         # how far the picture is faded
@@ -159,7 +159,7 @@ def check_room(g, key):
         kind, tile = levels.doors_of(key)[side], m[0xCF00 + y * 16 + x]
         want = dict(open={0xA0}, wall={0xB0 + n}, bombable={0x30 + n}, key={0x70 + n},
                     shutter={0x78 + n, 0xA0})
-        want["key 2"] = want["key"]
+        want["key 2"], want[FALSE_WALL] = want["key"], want["wall"]
         if not (start and side == "S"):
             g.check(f"{name}: {kind} {side} is tile {tile:02x}", tile in want[kind])
     check_ways(g, key)
@@ -186,7 +186,7 @@ def check_room(g, key):
         check_block(g, key, name)
     check_ditch(g, key, name)
     for side in SIDES:
-        if levels.doors_of(key)[side] != "open" or start and side == "S":
+        if levels.doors_of(key)[side] not in ("open", FALSE_WALL) or start and side == "S":
             continue
         for _ in range(3):             # a monster may push Link off his way
             g.enter(*key)
@@ -209,18 +209,21 @@ def check_ditch(g, key, name):
     if not spans:
         return
     x, y, dx, dy = spans[0]
+    at = OWNED + LADDER // 8
     for ladder in (False, True):
-        g.enter(*key)
-        at = OWNED + LADDER // 8
-        m[at] = m[at] & ~(1 << LADDER % 8) | ladder << LADDER % 8
-        g.clear(60)                    # and let what they shot fly by
-        g.heal()
-        g.place((y - dy) * 16 + 8, (x - dx) * 16 + 8)
-        g.press("up" if dy else "left", hold=45 if g.fluent() else 75, wait=30)
-        moved = abs((y - dy) * 16 + 8 - g.state[2]) + abs((x - dx) * 16 + 8 - g.state[3])
-        g.check(f"{name}: the ditch at {x},{y} {'with' if ladder else 'without'} the ladder",
-                moved >= 28 if ladder else moved < 12)
-        g.check(f"{name}: no harm from the ditch", m[HEALTH] == m[HEALTH + 1])
+        for _ in range(3):                 # a shot still in the air may push Link off his way
+            g.enter(*key)
+            m[at] = m[at] & ~(1 << LADDER % 8) | ladder << LADDER % 8
+            g.clear(60)
+            g.heal()
+            g.place((y - dy) * 16 + 8, (x - dx) * 16 + 8)
+            g.press("up" if dy else "left", hold=45 if g.fluent() else 75, wait=30)
+            moved = abs((y - dy) * 16 + 8 - g.state[2]) + abs((x - dx) * 16 + 8 - g.state[3])
+            fine, unhurt = moved >= 28 if ladder else moved < 12, m[HEALTH] == m[HEALTH + 1]
+            if fine and unhurt:
+                break
+        g.check(f"{name}: the ditch at {x},{y} {'with' if ladder else 'without'} the ladder", fine)
+        g.check(f"{name}: no harm from the ditch", unhurt)
     m[at] &= ~(1 << LADDER % 8)
 
 
@@ -297,8 +300,11 @@ def check_cellar(g, key):
     ends = [cellar["left"]] if cellar["cellar"] else [cellar["left"], cellar["right"]]
     for i, room in enumerate(ends):
         above = key[0], room | 0x80
+        if not levels.places[above]["stairs"]:         # one can only come up there
+            g.check(f"{name}: the way out in {room:02x} is one of the second quest's", "out" in cellar)
+            continue
         x, y = levels.places[above]["stairs"][0]
-        g.gb.memory[0xC500 + above[0] * 0x100 + above[1]] |= 0x80      # the stairs are out
+        g.gb.memory[0xC500 + above[0] * 0x100 + above[1]] |= 0xC0      # the stairs are out
         g.enter(*above)
         g.close_text()
         g.clear(20)
@@ -319,7 +325,7 @@ def check_cellar(g, key):
 
 def check_rooms(args):
     nes, rom, part, level = args
-    levels = Levels(World(NesRom.load(nes)))
+    levels = Levels(World(NesRom.load(nes), QUEST))
     keys = [k for k in (*levels.rooms, *levels.cellars) if level in (None, levels.level_of[k])]
     g = Dungeon(rom, levels)
     g.gb.memory[HEALTH + 1] = 14 * 4       # enough to live through any visit
@@ -336,7 +342,7 @@ def check_rooms(args):
 def check_specials(args):
     """What needs an item from elsewhere, and what only happens in one room."""
     nes, rom = args
-    levels = Levels(World(NesRom.load(nes)))
+    levels = Levels(World(NesRom.load(nes), QUEST))
     g = Dungeon(rom, levels)
     m = g.gb.memory
     m[HEALTH + 1] = 14 * 4
@@ -366,12 +372,14 @@ def check_specials(args):
             g.gb.tick(480, True)
             g.check(f"Level {level}: the piece leads out", g.state[:2] == (4, levels.doors[level][0]))
 
+    level, lock, side = next((levels.level_of[k], r["room"], s) for k, r in levels.rooms.items()
+                             for s in SIDES if r["doors"][s] == "key" and not r["monsters"] and not r["dark"])
     m[KEYS] = 0
-    visit(1, 0x73)
-    g.check("no key, no way", not leaves("N"))
+    visit(level, lock)
+    g.check("no key, no way", not leaves(side))
     give(MAGIC_KEY)
-    visit(1, 0x73)
-    g.check("the magical key opens a lock", leaves("N"))
+    visit(level, lock)
+    g.check("the magical key opens a lock", leaves(side))
     g.check("and is not used up", m[KEYS] == 0)
 
     for number, param in ((6, 1), (7, 2)):
@@ -385,31 +393,77 @@ def check_specials(args):
         g.press("b", wait=70)
         g.check(f"{candle.name}: one flame lights it", not m[DARKNESS])
 
-    visit(7, 0x28)
-    g.check("Level 7: the hungry one stays", not leaves("N"))
-    give(BAIT)
-    visit(7, 0x28)
-    g.place(0x58, 0x78)
-    g.press("up", hold=6, wait=6)
-    g.press("a", wait=120)
-    g.close_text()
-    g.check("Level 7: he takes the food and goes", leaves("N"))
+    def talk(level, room, then=""):
+        visit(level, room)
+        g.place(0x58, 0x78)
+        g.press("up", hold=6, wait=6)
+        g.press("a", wait=100)
+        for button in then:
+            g.press(button, wait=10)
+        g.close_text()
+        g.gb.tick(120, True)
 
-    m[RUPEES], m[RUPEES + 1], bombs = 0x50, 1, m[MAX_BOMBS]
-    visit(5, 0x17)
-    g.place(0x58, 0x78)
-    g.press("up", hold=6, wait=6)
-    g.press("a", wait=100)
-    g.close_text()
-    g.gb.tick(120, True)
-    g.check("Level 5: room for four more bombs", m[MAX_BOMBS] - bombs in (4, 10))        # decimal
-    g.check("Level 5: for 100 Rupees", (m[RUPEES + 1], m[RUPEES]) == (0, 0x50))
+    def people(kind):
+        return [(levels.level_of[k], r["room"], r) for k, r in levels.rooms.items() if person(r) == kind]
 
+    for level, room, _ in people(0x36):
+        m[OWNED + BAIT // 8] &= ~(1 << BAIT % 8)
+        visit(level, room)
+        g.check(f"Level {level}: the hungry one stays", not leaves("N"))
+        give(BAIT)
+        talk(level, room)
+        g.check(f"Level {level}: he takes the food and goes", leaves("N"))
+
+    for level, room, _ in people(0x4F):
+        if level not in (1, 2, 5, 7):
+            continue
+        m[RUPEES], m[RUPEES + 1], bombs = 0x50, 1, m[MAX_BOMBS]
+        talk(level, room)
+        g.check(f"Level {level}: room for four more bombs", m[MAX_BOMBS] - bombs in (4, 10))        # decimal
+        g.check(f"Level {level}: for 100 Rupees", (m[RUPEES + 1], m[RUPEES]) == (0, 0x50))
+
+    for level, room, r in people(LIFE_OR_MONEY):
+        shut = [s for s in SIDES if r["doors"][s] == "shutter"]
+        def again(rupees, most, now):
+            m[0xC500 + (5 if level > 6 else 4) * 0x100 + (0x80 | room)] = 0
+            m[RUPEES], m[RUPEES + 1], m[HEALTH + 1], m[HEALTH] = rupees, 0, most, now
+        name = f"Level {level} room {room:02x}: life or money"
+        again(0x60, 56, 56)
+        visit(level, room)
+        g.check(f"{name}: he holds the doors", not leaves(shut[0]))
+        for what, keys, before, after in (
+                ("neither", ("a",), (0x60, 56, 56), (0x60, 56, 56)),
+                ("no money", ("right", "right", "a"), (0x49, 56, 56), (0x49, 56, 56)),
+                ("money", ("right", "right", "a"), (0x60, 56, 56), (0x10, 56, 56)),
+                ("life", ("right", "a"), (0x60, 56, 56), (0x60, 52, 52)),
+                ("life, hurt", ("right", "a"), (0x60, 56, 30), (0x60, 52, 26)),
+                ("life with little left", ("right", "a"), (0x60, 12, 12), (0x60, 12, 1))):
+            again(*before)
+            visit(level, room)
+            m[RUPEES], m[HEALTH + 1], m[HEALTH] = before
+            m[INVINCIBLE] = 127
+            g.place(0x58, 0x78)
+            g.press("up", hold=6, wait=6)
+            for _ in range(8):
+                if m[OPTION] != 0xFF:
+                    break
+                g.press("a", wait=60)
+            for button in keys:
+                g.press(button, wait=12)
+            g.gb.tick(150, True)
+            g.close_text()
+            got = m[RUPEES], m[HEALTH + 1], m[HEALTH]
+            g.check(f"{name}: {what} {got}", got == after)
+            if before != after:
+                g.check(f"{name}: {what} opens the way", leaves(shut[-1]))
+        m[HEALTH + 1] = 56
+
+    gate = next(room for level, room, _ in people(0x4B) if level == 9)
     m[PIECES] = 0x7F
-    visit(9, 0x66)
+    visit(9, gate)
     g.check("Level 9: closed with seven pieces", not leaves("N"))
     m[PIECES] = 0xFF
-    visit(9, 0x66)
+    visit(9, gate)
     g.check("Level 9: open with eight", leaves("N"))
     g.close()
     return g.failures, g.seen
@@ -418,7 +472,7 @@ def check_specials(args):
 def play_level_1(args):
     """The whole of Level 1 in the order the NES asks for it."""
     nes, rom, picture = args
-    levels = Levels(World(NesRom.load(nes)))
+    levels = Levels(World(NesRom.load(nes), QUEST))
     g = Dungeon(rom, levels)
     m = g.gb.memory
 
@@ -522,10 +576,10 @@ def main():
         del args[i:i + 2]
     nes, rom, picture = args[0], args[1], args[2] if len(args) > 2 else None
     with multiprocessing.Pool() as pool:
-        run = pool.apply_async(play_level_1, ((nes, rom, picture),))
+        runs = [pool.apply_async(play_level_1, ((nes, rom, picture),))] if QUEST == 1 else []
         specials = pool.apply_async(check_specials, ((nes, rom),))
         results = pool.map(check_rooms, [(nes, rom, p, level) for p in range(PARTS)], 1)
-        results += [run.get(), specials.get()]
+        results += [run.get() for run in (*runs, specials)]
     failures = [f for r in results for f in r[0]]
     print("\n".join("FAIL  " + f for f in failures))
     print(f"{sum(r[1] for r in results) - len(failures)} checks passed, {len(failures)} failed")

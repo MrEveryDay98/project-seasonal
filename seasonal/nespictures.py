@@ -329,6 +329,11 @@ def wizzrobe(tile, make, look=OWN):
 SIDE, BACK = (0xB4, 0xB8), (0xBC, 0xBE)
 LIKE_LIKE = [both(t, RED) for t in (0xA6, 0xA4, 0xA2, 0xA4, 0xA6)]
 
+def rope(mode=0):
+    return [pair(0xA0, RED | X, mode=mode), pair(0xA4, RED | X, mode=mode),
+            pair(0xA0, RED, mode=mode), pair(0xA4, RED, mode=mode)]
+
+
 ENEMIES = {
     0x04: [ganon(0xC0, 0xC4, 0xC8, 0xCC)] * 9 + [ganon(0xC0, 0xC4, 0xC8, 0xCC), ganon(0xD0, 0xD0, 0xD4, 0xD4)]
           + [ganon(0xE0, 0xE0, 0xE4, 0xE4)] * 12,
@@ -343,9 +348,10 @@ ENEMIES = {
     0x0D: turning(steps(0xDA), [pair(0xCE, OWN), pair(0xD2, OWN)], steps(0xD6))
           + [pair(0xCE, OWN), pair(0xCE, OWN | X)],
     0x0E: [both(0x96, BLUE)] * 2,
-    0x10: [pair(0xA0, RED | X), pair(0xA4, RED | X), pair(0xA0, RED), pair(0xA4, RED)],
+    0x10: rope(),
     0x12: steps(0xA4, BLUE),
-    0x15: [pair(0x8E, mode=CYCLE), pair(0x8E, X, mode=CYCLE)],
+    0x15: Subids({1: [pair(0x8E, BLUE), pair(0x8E, BLUE | X)], 2: [pair(0x8E, RED), pair(0x8E, RED | X)],
+                  None: [pair(0x8E, mode=CYCLE), pair(0x8E, X, mode=CYCLE)]}),
     0x17: [pair(0xE0, BLUE)] * 2 + [pair(0xE0, BLUE | X)] * 2,
     0x1D: [pair(0xA0, RED), pair(0xA4, RED)],
     0x23: [both(0xA0, LINK), both(0xA2, LINK)],
@@ -400,6 +406,7 @@ PARTS = {
     0x18: [one(0x9E, LINK)],
     0x1A: arrows(RED),
     0x1B: SWORD_BEAM,
+    0x1C: [Timed(8, Timed(4, *SWORD_BEAM[:2]), Timed(4, *SWORD_BEAM[2:]))] * 2,     # turning as a bone does
     0x1F: MAGIC,
     0x21: [one(t, f) for t, f in SPIN],
     0x31: [FIREBALL] * 2,

@@ -11,6 +11,7 @@ from .art import decompress, tileset_collisions, tileset_layout
 from .asm import assemble
 from .caves import entrances, game_text, write_layouts
 from .items import BAIT, ITEMS
+from .second import SWORD_LOST
 from .tileset import compress_layouts
 
 W, ROWS = 15, 11
@@ -44,6 +45,7 @@ OWN_TILES = 0x43, 0x5E00                  # Level 1's metatiles, after the outdo
 LAVA_LOOK = 0x41                          # the tileset whose lava is red
 MOAT = {1: WATER, 2: WATER, 3: WATER, 4: WATER, 5: LAVA, 6: LAVA, 7: WATER, 8: WATER, 9: LAVA}
 STAIRS, HIDDEN_STAIRS, PUSH_BLOCK, FIRE, TORCH = 0x45, 0x43, 0x1C, 0x09, 0x08
+SOLID = 0x0F                              # what a wall is in the table of collisions
 CRACKED, LOCKED, SHUTTER, WALL_TORCH = 0x30, 0x70, 0x78, 0xBC
 SQUARES = {0x24: FLOOR, 0x68: FLOOR, 0x74: FLOOR, 0x70: STAIRS, 0x94: STATUE, 0xB4: STATUE,
            0xB0: BLOCK}
@@ -51,10 +53,13 @@ DITCH = 0xF4
 SPITTING = {0x23, 0x24}           # floors whose statues shoot at Link
 OPEN = {0x24, 0x68, 0x74}
 LOCKS = {"key", "key 2"}
+FALSE_WALL = "false wall"         # Link walks through it as if it were not there
 
 CLEAR, BLOCK_DOOR, BLOCK_STAIRS = {1, 2, 3, 7}, 4, 5          # NES secret triggers
 CARRIERS = 0x17, 0x2A, 0x30        # who carries the item of the room if he comes first: see the NES code
-WALLMASTER, GANON = 0x27, 0x3E    # NES monster numbers
+BOSSES = {*range(0x31, 0x3F), *range(0x41, 0x4A)} - {0x35, 0x36, 0x37}      # NES monster numbers
+STAIRS_OUT = 0x40                          # room flag, for the hidden stairs that are not the game's
+WALLMASTER, GANON, LIFE_OR_MONEY = 0x27, 0x3E, 0x51    # NES monster numbers
 
 # Interaction ids. The keeper replaces the scripts of the original dungeons.
 DUNGEON_STUFF, PUSH_TRIGGER, DOOR, KEEPER, TREASURE = 0x12, 0x13, 0x1E, 0x20, 0x60
@@ -124,7 +129,7 @@ def room_layout(room, doors, moat, start=False):
             out[j][i] = moat[(i * i * 3 + j * 7 + i * j) % 11 % len(moat)] if tile == DITCH else SQUARES[tile]
     for n, side in enumerate(SIDES):
         kind, (x, y) = doors[side], DOOR_AT[side]
-        if kind == "wall":
+        if kind in ("wall", FALSE_WALL):      # looks the same
             continue
         out[y][x] = (FLOOR if kind == "open" else CRACKED + n if kind == "bombable"
                      else LOCKED + n if kind in LOCKS else SHUTTER + n)
@@ -137,8 +142,12 @@ def room_layout(room, doors, moat, start=False):
             at["block"] = bx, by
     if room["trigger"] == BLOCK_STAIRS:
         x, y = place(xs, ys, 11, 0)
-        out[y][x] = HIDDEN_STAIRS
         at["stairs"] = [(x, y)]
+        # A boss's death sets the bit that brings out the game's own hidden stairs, and those
+        # look like floor: with a boss, or where the NES has a block, they are ours.
+        at["own stairs"] = out[y][x] != FLOOR or bool(BOSSES & {*room["monsters"]})
+        if not at["own stairs"]:
+            out[y][x] = HIDDEN_STAIRS
     if start:
         for y, row in ((8, (0xE0, 0xE1, 0xE2)), (9, (0xE3, 0xE4, 0xE5)), (10, (0xE6, 0, 0xE6))):
             out[y][6:9] = bytes(row)
@@ -246,22 +255,22 @@ class Levels:
         return y * 16 + 8, x * 16 + 8
 
 
-def install(gb, world, ts, start):
-    """`start`: where the adventure begins, as the game keeps it in a file."""
+def install(gb, world, ts):
     levels = Levels(world)
     _rooms(gb, levels)
     _dungeon_data(gb, levels)
     _shared_keys(gb)
-    _names(gb)
+    _names(gb, world)
+    _stairs(gb, levels)
     # Seasons' minecarts and magnet balls stay in its own levels
     gb.write(0x15, 0x4EC6, ptr(NO_THINGS) * 12, expect=ptr(NO_THINGS))
     gb.write(1, 0x5DBF, ptr(0x5DC9))      # no endless corridors in group 5
     _warps(gb, levels)
-    texts = Texts(gb)
+    texts = Texts(gb, [world.level_number(n) for n in range(1, 10)])
     keeper = Keeper(gb, world, texts, levels.doors)
     _objects(gb, levels, keeper)
     keeper.write()
-    ending.install(gb, world.rom, texts, KEEPER, BOX, MUSIC[9], start, world.quest == 2)
+    ending.install(gb, world.rom, texts, KEEPER, BOX, MUSIC[9], world.quest == 2)
     texts.write()
     return levels
 
@@ -353,7 +362,7 @@ def _moats(gb, looks):
 
 def _properties(room, goal):
     """What the map screen and the compass know, and whether it is dark."""
-    bits = sum(1 << n for n, side in enumerate(SIDES) if room["doors"][side] != "wall")
+    bits = sum(1 << n for n, side in enumerate(SIDES) if room["doors"][side] not in ("wall", FALSE_WALL))
     if room["item"] == KEY:
         bits |= 0x10
     if goal:
@@ -404,7 +413,21 @@ PLATES, PLATE_ROWS = 0x6C46, (0, 16, 32, 8, 24)      # the names on the dungeon 
 FONT = 0x4720                                         # bank $1C; 16 bytes a letter, 8x16
 
 
-def _names(gb):
+def _stairs(gb, levels):
+    """Our own hidden stairs are there again on later visits: the game's list of single squares
+    that change with a flag of the room."""
+    for group, at, end in ((4, 0x6075, 0x6083), (5, 0x6083, 0x60A9)):
+        out = b""
+        for (g, room), places in levels.places.items():
+            if g == group and places.get("own stairs"):
+                x, y = places["stairs"][0]
+                out += bytes([room, STAIRS_OUT, y << 4 | x, STAIRS])
+        if at + len(out) + 2 > end:
+            raise ValueError("too many hidden stairs")
+        gb.write(4, at, out + b"\0\0")
+
+
+def _names(gb, world):
     """Write "Level n" on the name plate beside each map, in the game's own letters."""
     first, end = gb.read(1, PLATES, 6), 0x628F
     bank, at = first[0] & 0x3F, first[1] << 8 | first[2]
@@ -424,7 +447,7 @@ def _names(gb):
             for x in range(5, 59):
                 if 14 <= x < 50 or 9 <= y < 31 or y > 30 and 8 <= x < 56:
                     plate[y][x] = paper
-        for i, letter in enumerate(f"Level {n + 1}".encode()):
+        for i, letter in enumerate(f"Level {world.level_number(n + 1)}".encode()):
             for y, bits in enumerate(gb.read(0x1C, FONT + 16 * letter, 16)):
                 for x in range(8):
                     if not bits >> 7 - x & 1:
@@ -578,8 +601,16 @@ def _room_objects(levels, key, keeper):
             if levels.doors_of(key)[side] == "shutter":
                 x, y = DOOR_AT[side]
                 out += interaction(DOOR, 4 + n, y << 4 | x, 0)
+    for side in SIDES:
+        if room["doors"][side] == FALSE_WALL:
+            x, y = DOOR_AT[side]
+            out += interaction(KEEPER, PASSAGE_WAY, y * 16 + 8, x * 16 + 8)
     if trigger == BLOCK_STAIRS:
-        out += interaction(DUNGEON_STUFF, 4, 0, 0)
+        if at["own stairs"]:
+            x, y = at["stairs"][0]
+            out += interaction(KEEPER, UNCOVER, y * 16 + 8, x * 16 + 8)
+        else:
+            out += interaction(DUNGEON_STUFF, 4, 0, 0)
     if foes.ZELDA in room["monsters"]:
         out += interaction(KEEPER, ending.SCENE, 0, 0)
     if room["item"] == ending.TRIFORCE_OF_POWER:
@@ -612,9 +643,9 @@ class Texts:
     GROUP, SIZE = 0x3A, 0xA79
     TITLES, TITLES_SIZE = 0x02, 0xAB    # shown at the entrance of a level
 
-    def __init__(self, gb):
+    def __init__(self, gb, numbers):
         self.gb, self.lines = gb, []
-        self._put(self.TITLES, [b"\0"] + [b"Level %d\0" % n for n in range(1, 10)], self.TITLES_SIZE)
+        self._put(self.TITLES, [b"\0"] + [b"Level %d\0" % n for n in numbers], self.TITLES_SIZE)
 
     def add(self, line):
         if line not in self.lines:
@@ -640,12 +671,12 @@ class Texts:
 
 # --- the keeper --------------------------------------------------------------------
 
-HINT, BOMBS, HUNGRY, GATE = range(4)
+HINT, BOMBS, HUNGRY, GATE, LIFE = range(5)
 OLD_MAN, MOBLIN = (0x99, 0), (0x96, 0)
 PERSON_AT = 0x48, 0x78
 CARRIED = 0x20                                   # with an item's number: the first monster has it
-WHEN_CLEAR, PERSON, EXIT, DARK = 0x40, 0x80, 0x7F, 0x7E      # subids; the rest are items
-HUNDRED = 0x0C                                   # the game's number for 100 Rupees
+WHEN_CLEAR, PERSON, EXIT, DARK, PASSAGE_WAY, UNCOVER = 0x40, 0x80, 0x7F, 0x7E, 0x7D, 0x7C      # subids; the rest are items
+FIFTY, HUNDRED = 0x0B, 0x0C                      # the game's numbers for that many Rupees
 
 CODE = f"""
 main:                       ; d = this object
@@ -659,6 +690,10 @@ main:                       ; d = this object
     jp z,exit
     cp ${DARK:x}
     jp z,dark
+    cp {PASSAGE_WAY}
+    jp z,passage
+    cp {UNCOVER}
+    jp z,uncover
     cp {ending.POWER}
     jr c,item
     ld hl,$4000             ; one of those in ending.py
@@ -808,6 +843,94 @@ drop:
 carriers:
     db {",".join(str(foes.DUNGEON_KINDS[n].id) for n in CARRIERS)},0
 
+passage:                    ; a wall that lets Link through, but no one else: only while he is there
+    ld h,d
+    ld l,$4B
+    ld a,(hl)
+    ld b,a
+    and $F0
+    ld c,a
+    ld l,$4D
+    ld a,(hl)
+    ld e,a
+    swap a
+    and $0F
+    or c
+    ld c,a
+    ld a,($D00B)
+    sub b
+    jr nc,pa_1
+    cpl
+    inc a
+pa_1:
+    ld b,a
+    ld a,($D00D)
+    sub e
+    jr nc,pa_2
+    cpl
+    inc a
+pa_2:                       ; a and b = how far he is
+    ld h,$CE                ; wRoomCollisions
+    ld l,c
+    cp 28
+    jr nc,pa_shut
+    ld c,a
+    ld a,b
+    cp 28
+    jr nc,pa_shut
+    ld (hl),0
+    add a,c                 ; well inside it?
+    cp 12
+    ld e,$44
+    ld a,(de)
+    jr c,pa_in
+    or a
+    ret nz
+    ld a,1                  ; seen outside it
+    ld (de),a
+    ret
+pa_in:
+    cp 1
+    ret nz
+    inc a
+    ld (de),a
+    ld a,$4D                ; the tune for a secret
+    jp $0C74
+pa_shut:
+    ld (hl),{SOLID}
+    ld e,$44
+    ld a,1
+    ld (de),a
+    ret
+
+uncover:                    ; stairs under a pushed block, see room_layout
+    call $268F              ; returnIfScrollMode01Unset
+    call $1956
+    and {STAIRS_OUT}
+    jp nz,$3AD9
+    ld a,($CC30)            ; wNumEnemies: the block counts as one until it is pushed
+    or a
+    ret nz
+    call $1956
+    set 6,(hl)
+    ld h,d
+    ld l,$4B
+    ld a,(hl)
+    and $F0
+    ld c,a
+    ld l,$4D
+    ld a,(hl)
+    swap a
+    and $0F
+    or c
+    ld c,a
+    ld a,{STAIRS}
+    call $3A52              ; setTile
+    ld a,$4D
+    call $0C74
+    call $24AD              ; objectCreatePuff
+    jp $3AD9
+
 dark:                       ; any flame of the candle lights the room
     ld a,({items.CANDLE_USED})
     or a
@@ -856,6 +979,8 @@ leave:
     ld a,$29                ; all hearts
     ld c,$40
     call $16EB              ; giveTreasure
+    xor a
+    ld ({SWORD_LOST}),a     ; as whatever fills them all
     ld a,($CC55)
     add a,a
     ld c,a
@@ -964,8 +1089,7 @@ here_already:
     jr nz,look
     call $2387
     jr nz,look
-    ld a,2
-    jr speak
+    jr say
 listen:
     ld e,$71                ; Link pressed A
     ld a,(de)
@@ -977,10 +1101,16 @@ listen:
     ld a,(de)
     cp {HUNGRY}
     jr z,feed
+say:
+    ld e,$70
+    ld a,(de)
     cp {BOMBS}
+    jr z,ask
+    cp {LIFE}
     ld a,2
     jr nz,speak
-    inc a
+ask:
+    ld a,3
 speak:
     ld e,$44
     ld (de),a
@@ -1015,6 +1145,12 @@ answer:
     ld a,2
     ld (de),a
     ld a,($CBA5)            ; wSelectedTextOption
+    ld b,a
+    ld e,$70
+    ld a,(de)
+    cp {LIFE}
+    ld a,b
+    jr z,leave_it
     or a
     jr nz,look
     ld a,{HUNDRED}
@@ -1029,6 +1165,7 @@ answer:
     daa
     ld (hl-),a
     ld (hl),a
+paid:
     ld a,$4C                ; SND_GETITEM
     call $0C74
 vanish:
@@ -1038,6 +1175,43 @@ vanish:
     set 0,(hl)
     call $24AD
     jp $3AD9
+
+leave_it:                   ; 0 neither, 1 life, 2 money
+    or a
+    jp z,look
+    dec a
+    jr z,life
+    dec a
+    jp nz,look
+    ld a,{FIFTY}
+    call $1739
+    or a
+    jp nz,look
+    ld a,{FIFTY}
+    call $1751
+    jr paid
+life:
+    ld hl,$C6A2             ; wLinkHealth, then the most he can have
+    ld a,(hl+)
+    ld b,a
+    ld a,(hl)
+    cp 16
+    jr nc,one_less
+    dec l                   ; too few hearts: he keeps them, but only just his life
+    ld (hl),1
+    jr lost
+one_less:
+    sub 4
+    ld (hl-),a
+    ld a,b
+    cp 5
+    jr c,lost
+    sub 4
+    ld (hl),a
+lost:
+    ld a,$FF
+    ld ($CBEA),a            ; draw the top of the screen again
+    jr paid
 """
 
 
@@ -1053,7 +1227,7 @@ class Keeper:
         return room["item"] | WHEN_CLEAR * when_clear | CARRIED * bool(carried)
 
     def guards(self, level, room):
-        return 0x36 in room["monsters"] or level == 9 and 0x4B in room["monsters"]
+        return {0x36, LIFE_OR_MONEY} & {*room["monsters"]} or level == 9 and 0x4B in room["monsters"]
 
     def person(self, level, room):
         """The object for a room's old man, or nothing."""
@@ -1069,6 +1243,9 @@ class Keeper:
         if n == 0x4F and level in (1, 2, 5, 7):
             kind = BOMBS
             line += b"\x01100 Rupees?\x01 " + OPTION + b"Yes " + OPTION + b"No"
+        if n == LIFE_OR_MONEY:
+            kind = LIFE
+            line += b"\x01A heart or\x0150 Rupees?\x01" + OPTION + b"No " + OPTION + b"Life " + OPTION + b"Money"
         if level == 9 and n == 0x4B:
             kind = GATE
         entry = bytes([kind, self.texts.add(line + b"\0"), *look])

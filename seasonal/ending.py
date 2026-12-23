@@ -3,15 +3,15 @@
 Entering Ganon's room Link holds up his Triforce, as on the NES. Beaten, Ganon turns to
 ashes with the Triforce of Power on them; taking it opens the door to Zelda. Once Link
 stands before her the closing scene runs, then the credits: the game's own scenery and
-scrolling, with the names of the NES game. The file is saved as finished, back at the
-place where the adventure starts, and the game returns to its title.
+scrolling, with the names of the NES game. The file is saved as one that starts on the
+second quest, and the game returns to its title.
 
 All the words come from the NES ROM. The objects here are more kinds of the keeper
 (dungeons.py), whose code jumps to bank $55 for them.
 """
 import re
 
-from . import art, finish, items, options
+from . import art, finish, items, options, quests
 from .asm import assemble
 from .caves import game_text
 from .items import ITEMS
@@ -388,23 +388,6 @@ sc_leave:
     ld a,($CBA0)
     or a
     ret nz
-    ld a,1
-    ld ($C614),a            ; wFileIsCompleted
-    ld hl,start
-    ld bc,$C62B             ; wDeathRespawnBuffer
-    ld e,6
-le_1:
-    ld a,(hl+)
-    ld (bc),a
-    inc c
-    dec e
-    jr nz,le_1
-    ld a,$29                ; all hearts
-    ld c,$40
-    call $16EB              ; giveTreasure
-    push de
-    call $09B4              ; saveFile
-    pop de
     ld a,$FB                ; SNDCTRL_MEDIUM_FADEOUT
     call $0C74
     call $3144
@@ -426,6 +409,9 @@ cr_1:
     jr nz,cr_1
     ld hl,$D000             ; and Link
     call wipe
+    push de
+    call start_again
+    pop de
     xor a
     ld ($CD30),a            ; wAnimationState: the floor stands still
     ld a,$0A
@@ -433,14 +419,16 @@ cr_1:
     ld a,{CREDITS}
     call $0C74
     jp next
-"""
+""" + quests.START_AGAIN
 
 
 # --- words -----------------------------------------------------------------------
 
 THANKS, PEACE = 0xA959, 0xAB07                # in bank 2 of the NES
-LINES, LINE_COUNT, SECOND_QUEST = 0xAC2E, 23, 16
-FIRST_QUEST_LAST = 15                         # what follows the names in the first quest
+LINES, LINE_COUNT, NAMES = 0xAC2E, 23, 12
+FIRST_QUEST = [12, 13], [15]                  # what follows the names. "The End" waits for a
+SECOND_QUEST = [16, None], [18, 19], [20, 21], [22]      # button without being told, so not 14
+SIGNATURE = "NNNNN - NNN"                     # the player's name and deaths, line 17, come here
 CREDIT_CHARS = {0x24: " ", 0x62: "-", 0x63: ".", 0xFC: "\xA9", 0x28: ",", 0x29: "!", 0x2D: '"'}
 
 
@@ -476,7 +464,7 @@ def pages(lines, second_quest=False):
     """The credits as [(what, [who])]; what and who are lines of words. `what` is
     empty for the last ones, which are about the player."""
     out, heading = [([lines[0].strip()], [])], []
-    for line in lines[1:FIRST_QUEST_LAST - 3]:
+    for line in lines[1:NAMES]:
         what, dots, who = re.match(r"([^.]*)(\.\.+)?(.*)", line).groups()
         if not dots:
             heading.append(line.strip())
@@ -485,11 +473,8 @@ def pages(lines, second_quest=False):
             heading = []
         else:
             out[-1][1].append(who.strip())
-    if second_quest:                  # line 17 counts the player's deaths
-        rest = [[16], [18, 19], [20, 21], [22]]
-    else:
-        rest = [[FIRST_QUEST_LAST]]
-    return out + [([], [lines[n].strip() for n in group]) for group in rest]
+    return out + [([], [SIGNATURE if n is None else lines[n].strip() for n in group])
+                  for group in (SECOND_QUEST if second_quest else FIRST_QUEST)]
 
 
 # --- the credits screen --------------------------------------------------------
@@ -505,6 +490,8 @@ FONT = 0x4720                                 # bank $1C: letters of the text bo
 LETTERS_AT, CREDITS_GFX = (0x19, 0x7800), 0x95      # where they are kept; a graphics header
 WHITE, CYAN = 0, 1                            # palettes
 SPACING, TOP = 9, -0x58
+SPARE = 0xCF00                                # the room's layout; there is no room
+SIGN_AT = 0x0A, 0x7C80
 
 
 def rows_of(words):
@@ -557,9 +544,154 @@ def _timing(listing):
     return waits[:-1]
 
 
+SIGN = f"""
+page:                       ; h = the object, b and c = where it is
+    ld l,$43
+    ld a,(hl)
+    cp signed
+    jp nz,$3E6E             ; draws a page
+    push bc
+    call $3E6E
+    push de
+    ld bc,$0300             ; letters so far; b = 3 for " - "
+    ld hl,{quests.NAME}
+si_1:
+    ld a,(hl+)
+    or a
+    jr z,si_2
+    inc c
+    ld a,c
+    cp 5
+    jr nz,si_1
+si_2:
+    ld a,c
+    add a,b
+    ld b,a
+    call digits
+    add a,b                 ; signs in all, {SPACING} dots each
+    ld b,a
+    add a,a
+    add a,a
+    add a,a
+    add a,b
+    srl a
+    cpl
+    add a,9
+    ld b,c                  ; b letters
+    ld c,a                  ; c = x of the next one
+    ld hl,{SPARE + 1}
+    ld de,{quests.NAME}
+    inc b
+    jr si_4
+si_3:
+    ld a,(de)
+    inc de
+    push hl
+    and $7F
+    add a,letters_low
+    ld l,a
+    ld a,letters_high
+    adc a,0
+    ld h,a
+    ld a,(hl)
+    pop hl
+    call put
+si_4:
+    dec b
+    jr nz,si_3
+    ld a,$FF
+    call put
+    ld a,dash
+    call put
+    ld a,$FF
+    call put
+    call digits
+    ld b,a
+    cp 3
+    jr c,si_5
+    ld a,({quests.DEATHS + 1})
+    call digit
+si_5:
+    ld a,b
+    cp 2
+    jr c,si_6
+    ld a,({quests.DEATHS})
+    swap a
+    call digit
+si_6:
+    ld a,({quests.DEATHS})
+    call digit
+    ld a,l
+    srl a
+    srl a
+    ld hl,{SPARE}
+    ld (hl),a
+    pop de
+    pop bc
+    push de
+    call $0D3D              ; addSpritesToOam_withOffset
+    pop de
+    ret
+
+digits:                     ; a = how many the deaths have
+    ld a,({quests.DEATHS + 1})
+    and $0F
+    ld a,3
+    ret nz
+    ld a,({quests.DEATHS})
+    and $F0
+    ld a,2
+    ret nz
+    ld a,1
+    ret
+
+digit:
+    and $0F
+    add a,a
+    add a,zero
+put:                        ; tile a at x c, or nothing for $FF
+    cp $FF
+    jr z,pu_1
+    push af
+    ld (hl),row
+    inc hl
+    ld (hl),c
+    inc hl
+    pop af
+    ld (hl+),a
+    ld (hl),{WHITE}
+    inc hl
+pu_1:
+    ld a,c
+    add a,{SPACING}
+    ld c,a
+    ret
+"""
+
+
+def _signature(gb, page, row):
+    """The code for the page that has the player's name on it."""
+    letters = bytearray(b"\xFF" * 0x80)
+    for i in range(0x21, 0x80):
+        c = chr(i).upper()
+        if c in LETTERS + MORE:
+            letters[i] = _tile(c)
+    code, _ = assemble(SIGN, SIGN_AT[1], dict(
+        signed=page, row=row & 0xFF, dash=_tile("-"), zero=_tile("0"),
+        letters_low=(SIGN_AT[1] - 0x80) & 0xFF, letters_high=(SIGN_AT[1] - 0x80) >> 8))
+    gb.write_free(SIGN_AT[0], SIGN_AT[1] - 0x80, letters + code)
+    gb.write(SIGN_AT[0], 0x6DCF, b"\xC3" + SIGN_AT[1].to_bytes(2, "little"), expect=b"\xC3\x6E\x3E")
+
+
 def _credits(gb, lines, second_quest):
-    listing = [_page(*page) for page in pages(lines, second_quest)]
+    texts = pages(lines, second_quest)
+    listing = [_page(*page) for page in texts]
     table, data, waits = b"", b"", _timing(listing)
+    for n, (what, who) in enumerate(texts):
+        if SIGNATURE in who:
+            row = max(y for y, *_ in listing[n][0])
+            listing[n] = [s for s in listing[n][0] if s[0] != row], listing[n][1]
+            _signature(gb, n, row)
     for page, _ in listing:
         table += (PAGES + 2 * len(listing) + len(data)).to_bytes(2, "little")
         data += bytes([len(page)]) + b"".join(bytes(v & 0xFF for v in sprite) for sprite in page)
@@ -620,18 +752,15 @@ def _pictures(gb, rom):
                  expect=b"\0\0\0")
 
 
-def install(gb, rom, texts, keeper, box, music, start, second_quest=False):
+def install(gb, rom, texts, keeper, box, music, second_quest=False):
     """`texts` takes the words, `keeper` is the id of the object, `box` how text is
-    shown, `music` that of the last level, `start` where the adventure begins (group,
-    room, season, direction, y, x)."""
+    shown, `music` that of the last level."""
     thanks, peace = (texts.add(box + game_text(line) + b"\0") for line in closing_words(rom))
     names = dict(look_setting=options.LOOK, keeper=keeper, thanks=thanks, peace=peace, text_group=texts.GROUP, level_music=music,
                  ashes=ASHES_PICTURE, power_picture=POWER_PICTURE,
                  triforce=ITEMS[0x1B].picture, power_treasure=ITEMS[TRIFORCE_OF_POWER].treasure,
                  power_subid=ITEMS[TRIFORCE_OF_POWER].subid)
-    size = len(assemble(CODE, 0x4000, dict(names, start=0))[0])
-    code, _ = assemble(CODE, 0x4000, dict(names, start=0x4000 + size))
-    gb.write(BANK, 0x4000, code + bytes(start))
+    gb.write(BANK, 0x4000, assemble(CODE, 0x4000, names)[0])
     _pictures(gb, rom)
     _credits(gb, credit_lines(rom), second_quest)
     _screens(gb)

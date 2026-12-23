@@ -72,7 +72,7 @@ FACE_ROWS = 1                  # how tall every cliff face is, in squares
 
 # The engine's ids for cave mouths: walking up into one triggers a warp. Its upper
 # half is solid. The first is the plain hole in the rock, in every region's table.
-DOORS, DOOR_COLLISION = (0xE8, 0xEA, 0xE9, 0xED), 0x0C
+DOORS, DOOR_COLLISION = (0xE8, 0xEA, 0xE9, 0xED, 0xE6, 0xE7, 0xEE, 0xEF), 0x0C
 
 # Ids the engine gives a meaning to. Water: thrown things sink and river Zoras come
 # up in it. Gravestone: a Ghini comes out when Link pushes it.
@@ -115,7 +115,7 @@ class Tileset:
         self.nes = [list(row) for row in self.map]
         self.doors = {(x, y) for y in range(8 * ROWS) for x in range(16 * W)
                       if self.map[y][x] in (CAVE, FALLS_FOOT)
-                      and self.rooms[self.room_at(x, y)]["cave"] >= FIRST_CAVE}
+                      and self.rooms[self.room_at(x, y)]["cave"]}
         self.secret = {(r % 16 * W + x - DROP - 1, r // 16 * ROWS + y): kind
                        for r in range(0x80) for x, y, kind in self.rooms[r]["special"]}
         self._close_sides()

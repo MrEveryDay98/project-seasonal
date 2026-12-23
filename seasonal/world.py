@@ -157,6 +157,14 @@ class World:
         return [(None if n == 0x3F else n, self.attrs(0, at + 60 + i)[4])
                 for i, n in enumerate(items)]
 
+    def person_text(self, level, person):
+        """What an old man in a level says; `person` is his monster number."""
+        table = {1: 0x8A1B, 2: 0x8A1B, 5: 0x8A1B, 7: 0x8A1B, 9: 0x8A80}.get(level, 0x8A61)
+        return self._line(self.rom.read(1, table + person - 0x4B, 1)[0] & 0x3F)
+
+    def hungry_text(self):
+        return self._line(0x24)
+
     def _line(self, selector):
         at, text = self.rom.word(1, 0x8000 + selector), ""
         for c in self.rom.read(1, at, 200):

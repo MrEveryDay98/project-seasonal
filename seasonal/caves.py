@@ -97,11 +97,12 @@ def game_text(line):
     return "\x01".join(textwrap.wrap(text, 16)).encode("ascii")
 
 
-def write_layouts(gb, group, bank, dictionary, streams):
-    """Point one of the game's large-room layout groups at our own data."""
+def write_layouts(gb, group, bank, dictionary, streams, first=0):
+    """Point one of the game's large-room layout groups at our own data, which
+    starts with room `first`."""
     base = 0x4000 + 0x1000 + 0x200
     table, data = bytearray(0x200), bytearray()
-    for r, s in enumerate(streams):
+    for r, s in enumerate(streams, first):
         table[r * 2:r * 2 + 2] = ptr(0x200 + len(data))
         data += s
     blob = dictionary + table + data

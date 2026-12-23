@@ -210,7 +210,8 @@ hand out the same things. Better kinds are never replaced by worse ones.
   no outlines and its sprites fill their box, so `finish.py` first closes them up by a row
   or two, then outlines them in black and lights them from the upper left, like the
   game's own icons. The recorder is drawn for this project
-  (`drawings.py`). They go into gaps of an icon sheet (1B:7A20).
+  (`drawings.py`). With `--ages` the book and the bait,
+  and with `--awakening` the rod (also in Link's hand) and the letter, come from those games. They go into gaps of an icon sheet (1B:7A20).
 - The third page of the menu showed essences, the season and pieces of heart. Now it has
   the Triforce and "save".
 - Words replace lines of Seasons that this game never shows (`UNUSED`), in their space.

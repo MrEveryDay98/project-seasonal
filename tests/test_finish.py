@@ -1,5 +1,5 @@
 """Tests for the outline and shading of NES sprites; made-up shapes, no game data."""
-from seasonal import finish
+from seasonal import finish, items
 from seasonal.drawings import DRAWINGS, drawing
 from seasonal.finish import DARK, EDGED, LIGHT, MAIN, Finish
 
@@ -45,3 +45,13 @@ def test_drawings_fill_one_sprite():
         rows = drawing(name)
         assert [len(row) for row in rows] == [8] * 16
         assert finish.dots(finish.tiles(rows)) == rows
+
+
+def test_no_two_item_pictures_share_a_slot():
+    wide = {"arrow across", *items.WIDE}
+    pictures = {**items.ICONS, **items.BORROWED}
+    slots = [a.slot + i for name, a in pictures.items() for i in range(1 + (name in wide))]
+    assert len(slots) == len(set(slots))
+    assert all(-16 <= n < 16 for n in slots)
+    # still in use on the second sheet: swords, shields, bracelet, boomerangs, bomb
+    assert not {n + 16 for n in slots if n < 0} & {0, 1, 2, 3, 4, 5, 9, 12, 13, 14}

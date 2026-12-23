@@ -21,15 +21,16 @@ are ignored by git; keep it that way.
 
     python -m seasonal build   path/to/nes.nes path/to/seasons.gbc   # build/seasonal.gbc
 
-Seasons has nothing that looks like two of the bosses, Patra and Lanmola. By default
-they look like related monsters of Seasons. You can choose something else:
+Seasons has nothing that looks like two of the bosses, Patra and Lanmola, and only near
+matches for some items. By default the bosses look like related monsters of Seasons. You
+can choose something else:
 
-    --boss-art nes          # both as in your NES ROM
-    --ages ROM              # Patra: Eyesoar from Oracle of Ages, US, MD5 c4639cc61c049e5a085526bb6cac03bb
-    --awakening ROM         # Lanmola: the one from Link's Awakening DX, US, MD5 7351daa3c0a91d8f6fe2fbcca6182478
+    --boss-art nes          # both bosses as in your NES ROM
+    --ages ROM              # Patra, the book and the bait: from Oracle of Ages, US, MD5 c4639cc61c049e5a085526bb6cac03bb
+    --awakening ROM         # Lanmola, the rod and the letter: from Link's Awakening DX, US, MD5 7351daa3c0a91d8f6fe2fbcca6182478
 
 The last two need those ROMs, are optional and can be combined; they only change how
-the bosses look. Version 1.2 of Link's Awakening DX was tested; 1.0 and 1.1 are accepted
+those bosses and items look. Version 1.2 of Link's Awakening DX was tested; 1.0 and 1.1 are accepted
 if their sprites are in the same place. The builder prints what it used.
 
 Other commands inspect the NES data:

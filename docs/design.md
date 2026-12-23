@@ -202,9 +202,10 @@ so on). Cave indexes refer to slots; use `level_number` for display.
   door elsewhere, fitted into three squares with ordinary cliff edges. Statues are Tarm Ruins totems; Armos are Seasons' Armos.
 - Secrets are shown, not hidden: burnable trees are brown and never part of a big
   tree, and bombable walls use Seasons' own cracked wall.
-- Decor breaks up barren ground. Grass and pale patches are only looks. Cacti and
-  skulls are solid squares the NES does not have, so they only stand where all
-  eight squares around them are open and can never block a route.
+- Decor breaks up barren ground. Grass and pale patches are only looks. Cacti
+  are solid squares the NES does not have, so they only stand where all eight squares
+  around them are open and can never block a route. The NES look has none: its ground
+  is the NES's, and a second table of collisions (`Tileset.open_collision`) opens the squares.
 - Water is a wall. Link has no flippers; the raft and ladder open the way in memory.
 - Two caves of the NES open inside a cliff and a wood after a rock is pushed (screens 1D
   and 49). Ours open on the nearest ground beside them (`Tileset.reveal`). Marked rocks

@@ -53,7 +53,7 @@ FACE, FACE_FOOT = (0x45, 0x54, 0x46), (0x50, 0x54, 0x51)
 
 WALKABLE = GROUNDS | {SAND, LADDER, BRIDGE, 0x0F}
 
-CACTUS, SKULL = 0x40, 0x41     # not NES squares: decor for barren places
+CACTUS = 0x40                  # not a NES square: decor for barren places
 
 # Level entrance: the Snake's Remains door, five squares wide in Seasons, set into
 # a three-square block with ordinary cliff edges. Four (sheet, metatile) quarters each.
@@ -131,6 +131,7 @@ class Tileset:
         # One metatile table per region; tile graphics are shared by all.
         self.metatiles = [{} for _ in REGION_PALETTES]
         self.collision = [bytearray(256) for _ in REGION_PALETTES]
+        self.ours = [set() for _ in REGION_PALETTES]       # ids of cacti
         self.pools = [(list(DIGGABLE), list(INERT), list(DOORS[1:])) for _ in REGION_PALETTES]
         self.tiles = {}            # (tile bytes) -> True, in order of first use
         for table, collision in zip(self.metatiles, self.collision):
@@ -186,8 +187,8 @@ class Tileset:
         """Break up large empty stretches of ground, as Seasons does.
 
         `patch` holds squares of other ground: grass in the graveyard, pale tufts
-        elsewhere. They are only looks. Cacti and skulls are solid, so they only
-        stand where every square around them is open.
+        elsewhere. They are only looks. Cacti are solid, so they only stand where every
+        square around them is open.
         """
         w, h = 16 * W, 8 * ROWS
         plain = GROUNDS | {SAND}
@@ -218,11 +219,10 @@ class Tileset:
         self.patch = {p for b in blocks if all(q in self.patch for q in b) for p in b}
         for y in range(2, h - 2):
             for x in range(2, w - 2):
-                sand = self.map[y][x] == SAND
-                if (sand or self.regions[self.room_at(x, y)] == GRAVEYARD) and free(x, y) \
-                        and 1 < x % W < W - 2 and 1 < y % ROWS < ROWS - 2 \
-                        and scatter(x, y, 10) % (12 if sand else 16) == 0:
-                    self.map[y][x] = CACTUS if sand and scatter(x, y, 11) % 4 else SKULL
+                if self.map[y][x] == SAND and free(x, y) and 1 < x % W < W - 2 \
+                        and 1 < y % ROWS < ROWS - 2 and scatter(x, y, 10) % 12 == 0 \
+                        and scatter(x, y, 11) % 4:
+                    self.map[y][x] = CACTUS
 
     def _square_corners(self):
         """Open up single squares of rock tucked into the corners of a clearing.
@@ -544,8 +544,6 @@ class Tileset:
             return False, False, [self.q("main", 0xCB, i, BROWN, light=i < 2) for i in range(4)]
         if self.map[y][x] == CACTUS:
             return False, False, self.whole("desert", 0xBC)
-        if self.map[y][x] == SKULL:
-            return False, False, self.whole("desert", 0xB0)
         s, at = self.map[y][x], (x, y)
         if s in ROCK or s == CAVE and at in self.rock:
             if s == CAVE:          # solid until there is a cave behind it
@@ -612,6 +610,8 @@ class Tileset:
                     table[key] = pool.pop(0)
                     collision[table[key]] = DOOR_COLLISION if door else 0 if walk else 0x0F
                 row[x] = table[key]
+                if self.map[room // 16 * ROWS + y][room % 16 * W + x] == CACTUS:
+                    self.ours[region].add(table[key])
             rows.append(bytes(row))
         return b"".join(rows)
 
@@ -640,6 +640,13 @@ class Tileset:
         for s, n in zip((0, 1, 2, 3), (0, 2, 1, 3)):
             tile, attr = grave[n]
             self.gfx[self.stone + s] = _turned(tile, attr)
+
+    def open_collision(self, region):
+        """What stops Link in the NES look: all but the things that we added."""
+        out = bytearray(self.collision[region])
+        for i in self.ours[region]:
+            out[i] = 0
+        return out
 
     def mappings(self, region):
         """The engine's 2 KiB metatile table for one region."""

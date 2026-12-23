@@ -40,7 +40,7 @@ WALL, OUTER = 0xB0, (0xB8, 0xB9, 0xBA, 0xBB)
 FLOOR, BLOCK, STATUE = 0xA0, 0x1D, 0x26
 # What only the stepladder crosses: red squares on the NES in Levels 5, 6 and 9.
 WATER, LAVA = (0xFD,), (0x61, 0x62, 0x63, 0x64, 0x65)
-OWN_TILES = 0x46, 0x7600                  # Level 1's metatiles: see build._tileset
+OWN_TILES = 0x43, 0x5E00                  # Level 1's metatiles, after the outdoor three: see build._tileset
 LAVA_LOOK = 0x41                          # the tileset whose lava is red
 MOAT = {1: WATER, 2: WATER, 3: WATER, 4: WATER, 5: LAVA, 6: LAVA, 7: WATER, 8: WATER, 9: LAVA}
 STAIRS, HIDDEN_STAIRS, PUSH_BLOCK, FIRE, TORCH = 0x45, 0x43, 0x1C, 0x09, 0x08
@@ -347,7 +347,7 @@ def _moats(gb, looks):
     table = b"".join(t + (bytes(a & 0xF8 | 7 for a in c) if i in WATER else c)
                      for i, (t, c) in enumerate(tileset_layout(gb, look[5])))
     slot, at = OWN_TILES
-    gb.write(0x42, at, table + tileset_collisions(gb, look[5]))
+    gb.write_new(0x42, at, table + 2 * tileset_collisions(gb, look[5]))        # the same in both looks
     looks[1] = look[:5] + bytes([slot]) + look[6:]
 
 

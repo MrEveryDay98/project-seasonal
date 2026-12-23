@@ -3,7 +3,7 @@ from . import caves, items, secrets
 from .dungeons import (BLOCK, CRACKED, DOOR_AT, FIRE, FLOOR, HIDDEN_STAIRS, LOCKS, OPEN, PUSH_BLOCK,
                        SHUTTER, SIDES, STAIRS, TORCH)
 from .nestiles import Sheet, dots, patterns, recoloured, tile
-from .tileset import (ARMOS, CACTUS, CAVE, DOORS, DROP, FIRST_CAVE, GRAVES, GROUNDS, ROWS, SKULL,
+from .tileset import (ARMOS, CACTUS, CAVE, DOORS, DROP, FIRST_CAVE, GRAVES, GROUNDS, ROWS,
                       STAIRS as GROUND_STAIRS, W, WATERS)
 
 GREY, RED, FIRST, SECOND = range(4)              # the NES's background palettes
@@ -48,9 +48,7 @@ def _overworld(look, world, ts):
 
     def square_at(x, y):
         s = ts.map[y][x]
-        if s in (CACTUS, SKULL):                # solid, though the NES has nothing there
-            return ROCK_SQUARE
-        if s == ts.nes[y][x]:
+        if s == ts.nes[y][x] or s == CACTUS:        # those are only in Seasons' look
             return ts.rooms[ts.room_at(x, y)]["grid"][y % ROWS][x % W + DROP + 1]
         return world._ow_square(s)[1]
     gfx = palette = None

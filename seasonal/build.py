@@ -62,27 +62,31 @@ def build(world, seasons_path, boss_art=None, settings=None):
 
 def _tileset(gb, ts):
     gfx = ts.gfx
-    data = b"".join(ts.mappings(r) + bytes(ts.collision[r]) for r in range(len(REGION_PALETTES)))
+    data = b"".join(ts.mappings(r) + bytes(ts.collision[r]) + bytes(ts.open_collision(r))
+                    for r in range(len(REGION_PALETTES)))
     gb.write(TILESET_BANK, 0x4000, data)
 
     # Replaces the call to loadTilesetLayout in loadTilesetAndRoomLayout. For our
-    # tilesets, copy mappings and collisions straight from ROM; each is $900 bytes.
+    # tilesets, copy mappings and collisions straight from ROM; each is $A00 bytes, for the
+    # collisions come twice: the NES look has no cacti to walk into.
+    set_bank = gb.read(0, 0, 0x3F00).index(b"\xE0\x97\xEA\x22\x22\xC9")
     hook = bytes([
         0xFA, 0x23, 0xCD,                    # ld a,(wTilesetLayout)
         0xD6, MAPPING_INDEX,                 # sub MAPPING_INDEX
         0xDA, 0xB7, 0x36,                    # jp c,loadTilesetLayout
-        0x47, 0x87, 0x87, 0x87, 0x80,        # ld b,a; a = a * 9
+        0x47, 0x87, 0x87, 0x80, 0x87,        # ld b,a; a = a * 10
         0xC6, 0x40, 0x67, 0x2E, 0x00,        # add $40; ld h,a; ld l,0
         0x3E, TILESET_BANK,                  # ld a,TILESET_BANK
-        0xE0, 0x97, 0xEA, 0x22, 0x22,        # setrombank
+        0xCD, *ptr(set_bank),                # setrombank
         0x3E, 0x03, 0xE0, 0x70,              # WRAM bank 3
         0x11, 0x00, 0xD0,                    # ld de,w3TileMappingData
         0x01, 0x00, 0x08,                    # ld bc,$0800
+        0xCD, 0x72, 0x04,                    # call copyMemoryBc: leaves bc and a at 0
+        0xFA, *ptr(options.LOOK),            # ld a,(wLook)
+        0x84, 0x67,                          # add h; ld h,a
+        0x16, 0xDB, 0x04,                    # ld d,>w3TileCollisions; ld bc,$0100
         0xCD, 0x72, 0x04,                    # call copyMemoryBc
-        0x11, 0x00, 0xDB,                    # ld de,w3TileCollisions
-        0x01, 0x00, 0x01,                    # ld bc,$0100
-        0xCD, 0x72, 0x04,                    # call copyMemoryBc
-        0xAF, 0xE0, 0x70, 0xC9,              # WRAM bank 0; ret
+        0xE0, 0x70, 0xC9,                    # WRAM bank 0; ret
     ])
     gb.write_free(0, HOOK, hook)
     call = b"\xC4\xB7\x36"                   # call nz,loadTilesetLayout

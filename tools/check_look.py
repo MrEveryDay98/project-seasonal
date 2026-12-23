@@ -25,7 +25,7 @@ from seasonal.nescolors import rgb555
 from seasonal.nesrom import NesRom
 from seasonal.nestiles import dots
 from seasonal.render import tile_pixels
-from seasonal.tileset import DROP, FIRST_CAVE, ROWS, Tileset, W
+from seasonal.tileset import CACTUS, DROP, FIRST_CAVE, ROWS, Tileset, W
 from seasonal.world import World
 
 SETTLE = 40
@@ -124,7 +124,8 @@ def check_overworld(game, world, ts, out):
         for y in range(ROWS):
             for x in range(W):
                 mx, my = r % 16 * W + x, r // 16 * ROWS + y
-                if ts.map[my][mx] != ts.nes[my][mx] or now[y << 4 | x] != ids[y << 4 | x]:
+                ours = ts.map[my][mx] != ts.nes[my][mx] and ts.map[my][mx] != CACTUS
+                if ours or now[y << 4 | x] != ids[y << 4 | x]:
                     changed += 1
                     continue
                 square = ts.rooms[r]["grid"][y][x + DROP + 1]

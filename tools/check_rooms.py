@@ -12,7 +12,8 @@ sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__
 from playtest import GROUP, Game  # noqa: E402
 from seasonal.gbrom import GbRom  # noqa: E402
 from seasonal.nesrom import NesRom  # noqa: E402
-from seasonal.tileset import DOORS, Tileset  # noqa: E402
+from seasonal.options import LOOK  # noqa: E402
+from seasonal.tileset import CACTUS, DOORS, Tileset  # noqa: E402
 from seasonal.world import World  # noqa: E402
 
 # The raft leaves from below two islands, and the Lost Hills repeat themselves.
@@ -93,7 +94,8 @@ def main():
                 if (x0 + x, y0 + y) in ts.doors:      # half solid, and leads inside
                     if g.layout()[y * 16 + x] not in DOORS:
                         problems.append(f"no door at {x},{y}")
-                elif g.solid(y * 16, x * 16) != (not ts.walkable(x0 + x, y0 + y)):
+                elif g.solid(y * 16, x * 16) != (not ts.walkable(x0 + x, y0 + y)
+                                                 and not (m[LOOK] and square == CACTUS)):
                     problems.append(f"collision at {x},{y}")
         if problems:
             bad += 1

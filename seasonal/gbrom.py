@@ -42,6 +42,12 @@ class GbRom:
             raise ValueError(f"{bank:02x}:{addr:04x} is not free")
         self.write(bank, addr, data)
 
+    def write_new(self, bank, addr, data):
+        """Write to a bank that expand() added, over nothing."""
+        if any(self.read(bank, addr, len(data))):
+            raise ValueError(f"{bank:02x}:{addr:04x} is in use")
+        self.write(bank, addr, data)
+
     def expand(self):
         """Grow from 1 MiB to 2 MiB; banks $40-$7F are new."""
         self.data += bytes(0x200000 - len(self.data))

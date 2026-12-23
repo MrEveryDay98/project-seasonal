@@ -16,11 +16,15 @@ SUFFIXES = ".nes", ".gbc", ".gb"
 LIMIT = 8 << 20                                  # no game that we want is as big
 NAMES = {"nes": "The Legend of Zelda", "seasons": "Oracle of Seasons",
          "ages": "Oracle of Ages", "awakening": "Link's Awakening DX"}
+CHECKSUMS = {                                    # MD5 of the files to look for, as the page lists them
+    "nes": "f4095791987351be68674a9355b266bc",      # with the 16 bytes that .nes files start with
+    "seasons": gbrom.MD5, "ages": bossart.AGES_MD5, "awakening": bossart.AWAKENING_MD5S[2]}
 TITLES = {b"ZELDA DIN": "seasons", b"ZELDA NAYRU": "ages", b"ZELDA": "awakening"}    # in the ROM
 
 
 def identify(data, name):
-    """[{name, slot, data, note, error}] for a file: a ROM, or a zip with ROMs in it."""
+    """[{name, slot, data, note, error, music}] for a file: a ROM, or a zip with ROMs in it.
+    `music`: whether the music setting can have this game's."""
     if data[:4] == b"PK\x03\x04":
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
@@ -38,11 +42,11 @@ def identify(data, name):
 
 
 def _no(name, error, slot=None):
-    return dict(name=name, slot=slot, data=b"", note="", error=error)
+    return dict(name=name, slot=slot, data=b"", note="", error=error, music=False)
 
 
-def _yes(name, slot, data, note):
-    return dict(name=name, slot=slot, data=data, note=note, error="")
+def _yes(name, slot, data, note, music=True):
+    return dict(name=name, slot=slot, data=data, note=note, error="", music=music)
 
 
 def _nes(data, name):
@@ -69,7 +73,8 @@ def _game_boy(data, name):
         return _no(name, f"This is {NAMES[slot]}, but not the unmodified US version.", slot)
     if slot == "awakening":
         number = good.index(md5)
-        return _yes(name, slot, data, f"US version 1.{number}" + ("" if number == 2 else ", not tested"))
+        return _yes(name, slot, data, f"US version 1.{number}" + ("" if number == 2 else ", not tested. No music"),
+                    music=number == 2)
     return _yes(name, slot, data, "US version")
 
 

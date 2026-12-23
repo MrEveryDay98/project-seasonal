@@ -7,10 +7,14 @@ const make = (tag, props = {}, ...inside) => {
 };
 
 const GAMES = [
-  { slot: "nes", name: "The Legend of Zelda", what: "NES. Needed", shell: "#aaa69c", label: "#c9a13b", kind: "nes" },
-  { slot: "seasons", name: "Oracle of Seasons", what: "Game Boy Color. Needed", shell: "#b9342b", label: "#f0c057" },
-  { slot: "ages", name: "Oracle of Ages", what: "Optional. Adds its music, and art for Patra, the book and the bait", shell: "#2f62ab", label: "#a9cdf0" },
-  { slot: "awakening", name: "Link's Awakening DX", what: "Optional. Adds its music, and art for Lanmola, the rod and the letter", shell: "#3c3a40", label: "#6fae5c" },
+  { slot: "nes", name: "The Legend of Zelda", what: "NES. Needed", shell: "#aaa69c", label: "#c9a13b", kind: "nes",
+    version: "US version, Rev 1", md5: "f4095791987351be68674a9355b266bc" },
+  { slot: "seasons", name: "Oracle of Seasons", what: "Game Boy Color. Needed", shell: "#b9342b", label: "#f0c057",
+    version: "US version", md5: "f2dc6c4e093e4f8c6cbea80e8dbd62cb" },
+  { slot: "ages", name: "Oracle of Ages", what: "Optional. Adds its music, and art for Patra, the book and the bait", shell: "#2f62ab", label: "#a9cdf0",
+    version: "US version", md5: "c4639cc61c049e5a085526bb6cac03bb" },
+  { slot: "awakening", name: "Link's Awakening DX", what: "Optional. Adds its music, and art for Lanmola, the rod and the letter", shell: "#3c3a40", label: "#6fae5c",
+    version: "US version 1.2", md5: "7351daa3c0a91d8f6fe2fbcca6182478" },
 ];
 const CHOICES = [
   { name: "look", title: "Graphics", options: [["seasons", "Oracle of Seasons"], ["nes", "Zelda 1"]] },
@@ -68,7 +72,9 @@ function draw() {
       make("div", { className: "well" }, cart), make("h3", { textContent: g.name }));
     const out = make("button", { type: "button", className: "link", textContent: "Remove", onclick: () => { delete have[g.slot]; stale(); pick.focus(); } });
     out.setAttribute("aria-label", "Remove " + g.name);
-    const slot = make("div", { className: "slot" }, pick, state, what, out);
+    const sum = make("p", { className: "sum" }, `MD5, ${g.version}`,
+      make("code", {}, g.md5.slice(0, 16), make("wbr"), g.md5.slice(16)));
+    const slot = make("div", { className: "slot" }, pick, state, what, out, sum);
     cards[g.slot] = { slot, state, what, out, pick };
     $("carts").append(slot);
   }
@@ -131,8 +137,8 @@ function show() {
 
   for (const slot of ["ages", "awakening"]) {
     const input = document.querySelector(`input[name="music"][value="${slot}"]`);
-    input.disabled = !have[slot];
-    if (!have[slot] && input.checked) document.querySelector('input[name="music"]').checked = true;
+    input.disabled = !(have[slot] && have[slot].music);
+    if (input.disabled && input.checked) document.querySelector('input[name="music"]').checked = true;
   }
   const missing = GAMES.slice(2).filter((g) => !have[g.slot]).map((g) => g.name);
   $("hint-music").hidden = !missing.length;

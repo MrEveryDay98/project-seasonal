@@ -48,7 +48,7 @@ const jobs = {
         const rom = one.get("data").toJs();
         py.FS.writeFile(`/roms/${slot}.rom`, rom);
       }
-      out.push({ name: one.get("name"), slot: slot || null, note: one.get("note"), error });
+      out.push({ name: one.get("name"), slot: slot || null, note: one.get("note"), error, music: one.get("music") });
     }
     found.destroy();
     return { found: out };

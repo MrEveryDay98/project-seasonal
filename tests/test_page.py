@@ -53,4 +53,4 @@ def test_the_page_offers_what_the_builder_has():
     for name, values in options.SETTINGS.items():
         line = re.search(rf'name: "{name}".*', script)[0]
         assert re.findall(r'\["(\w+)", ', line) == list(values)
-    assert re.findall(r'slot: "(\w+)"', script) == list(page.NAMES)
+    assert dict(re.findall(r'slot: "(\w+)".*?md5: "(\w+)"', script, re.S)) == page.CHECKSUMS

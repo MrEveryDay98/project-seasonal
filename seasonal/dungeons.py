@@ -38,7 +38,7 @@ DOOR_AT = dict(N=(7, 0), E=(14, 5), S=(7, 10), W=(0, 5))
 WALL, OUTER = 0xB0, (0xB8, 0xB9, 0xBA, 0xBB)
 FLOOR, BLOCK, STATUE, WATER = 0xA0, 0x1D, 0x26, 0xFD
 STAIRS, HIDDEN_STAIRS, PUSH_BLOCK, FIRE, TORCH = 0x45, 0x43, 0x1C, 0x09, 0x08
-CRACKED, LOCKED, SHUTTER = 0x30, 0x70, 0x78
+CRACKED, LOCKED, SHUTTER, WALL_TORCH = 0x30, 0x70, 0x78, 0xBC
 SQUARES = {0x24: FLOOR, 0x68: FLOOR, 0x74: FLOOR, 0x70: STAIRS, 0x94: STATUE, 0xB4: STATUE,
            0xB0: BLOCK, 0xF4: WATER}
 OPEN = {0x24, 0x68, 0x74}
@@ -127,7 +127,6 @@ def room_layout(room, doors, start=False):
     if start:
         for y, row in ((8, (0xE0, 0xE1, 0xE2)), (9, (0xE3, 0xE4, 0xE5)), (10, (0xE6, 0, 0xE6))):
             out[y][6:9] = bytes(row)
-        out[10][7] = 0xE4
     elif person(room):
         for x in (4, 10):
             if out[4][x] == FLOOR:
@@ -136,6 +135,12 @@ def room_layout(room, doors, start=False):
         for x, y in ((1, 1), (13, 1), (1, 9), (13, 9)):
             if out[y][x] == FLOOR:
                 out[y][x] = TORCH
+    if start or room["item"] == TRIFORCE:       # torches on the wall beside the doors
+        for n, side in enumerate(SIDES):
+            if doors[side] != "wall" and not (start and side == "S"):
+                x, y = DOOR_AT[side]
+                for i in (-2, 2):
+                    out[y + i * (n & 1)][x + i * (not n & 1)] = WALL_TORCH + n
     at["xs"], at["ys"] = xs, ys
     return out, at
 
@@ -225,6 +230,8 @@ def install(gb, world, ts):
     levels = Levels(world)
     _rooms(gb, levels)
     _dungeon_data(gb, levels)
+    _shared_keys(gb)
+    gb.write(1, 0x5DBF, ptr(0x5DC9))      # no endless corridors in group 5
     _warps(gb, levels)
     texts = Texts(gb)
     keeper = Keeper(gb, world, texts, levels.doors)
@@ -286,6 +293,20 @@ def _dungeon_data(gb, levels):
         plans += bytes(plan) + bytes(under)
     gb.write(1, 0x4CE5, table)
     gb.write(1, 0x4F41, plans)
+
+
+def _shared_keys(gb):
+    """One count of small keys for all levels, as on the NES: always the first of the
+    game's counts, wDungeonSmallKeys[0], whether Link is in a level or in a shop."""
+    index, first = bytes.fromhex("FA55CC"), bytes.fromhex("AF0000")       # ld a,(wDungeonIndex)
+    for bank, addr, old, new in (
+            (2, 0x522B, index, first),                  # shown at the top of the screen
+            (2, 0x6443, index, first),                  # shown on the map screen
+            (6, 0x4351, b"\xC6\x6E", b"\x3E\x6E"),      # used on a door
+            (0x3F, 0x45A0, b"\x83", b"\x7B")):          # found or bought
+        if gb.read(bank, addr, len(old)) != old:
+            raise ValueError("the small key code is not where it was expected")
+        gb.write(bank, addr, new)
 
 
 # --- warps ------------------------------------------------------------------------

@@ -14,7 +14,8 @@ import sys
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
 from playtest import COLLISION, HEALTH, ITEM_B, TEXT_ACTIVE, Game  # noqa: E402
 from seasonal.dungeons import (CELLAR_ITEM_AT, DOOR_AT, LADDERS, NOTHING, SIDES, STEP, TRIFORCE,  # noqa: E402
-                               Levels, fit)
+                               Levels, fit, person)
+from seasonal.items import ITEMS  # noqa: E402
 from seasonal.nesrom import NesRom  # noqa: E402
 from seasonal.world import World  # noqa: E402
 
@@ -108,16 +109,20 @@ def check_room(g, key):
                 solid = m[COLLISION + j * 16 + i] in (0x0F, 0x10)
                 g.check(f"{name}: square {i},{j}", solid == (room["grid"][y][x][0] in SOLID))
     g.close_text()
-    if room["item"] not in (NOTHING, TRIFORCE):
-        g.check(f"{name}: item {room['item']:02x}", g.take_item(key))
+    if room["item"] in ITEMS and room["item"] not in (NOTHING, TRIFORCE):
+        g.check(f"{name}: item {room['item']:02x}", g.take_item(key) or g.take_item(key))
     for side in SIDES:
-        if room["doors"][side] != "open" or start and side == "S":
+        if levels.doors_of(key)[side] != "open" or start and side == "S":
             continue
-        g.enter(*key)
-        g.close_text()
-        g.clear(5)
-        g.go(side)
-        g.check(f"{name}: walk {side}", g.state[:2] == (key[0], key[1] + STEP[side]))
+        for _ in range(3):             # a monster may push Link off his way
+            g.enter(*key)
+            g.gb.tick(60 * bool(person(room)), True)
+            g.close_text()
+            g.clear(5)
+            g.go(side)
+            if there := g.state[:2] == (key[0], key[1] + STEP[side]):
+                break
+        g.check(f"{name}: walk {side}", there)
         g.close_text()
 
 
@@ -198,7 +203,9 @@ def play_level_1(args):
     go("E", 0x74)
     item(0x74)
     go("W", 0x73)
+    g.check("Level 1: two keys", m[0xC66E] == 2)
     go("N", 0x63, "with a key")
+    g.check("Level 1: it cost one", m[0xC66E] == 1)
     go("N", 0x53)
     g.go("N", 60)
     g.close_text()

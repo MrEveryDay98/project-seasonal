@@ -15,6 +15,8 @@ from typing import NamedTuple
 
 from . import bosses
 from .asm import assemble
+from .bossart import RED
+from .sprites import Sheet, animation, flip_x, oracle_picture, oracle_tiles, pair
 
 
 class Kind(NamedTuple):
@@ -126,8 +128,12 @@ CODE, HIGH_END, LOW_END = 0x45A2, 0x634E, 0x66D5    # where unused bosses were
 CODE_TABLE, DATA, EXTRA = 0x2F16, 0x5D71, 0x5FF3
 ANIMATIONS, PICTURES = 0x6DF7, 0x6EF7               # tables in bank $0C
 ANIMATION_LISTS = 0x7EA0
+PICTURE_BANK, OWN_PICTURES = 0x12, 0x7C7F           # free space for our own sprites
+SHEET_BANK, SHEETS = 0x1A, 0x70E0
+SHEET_NUMBERS = range(0x19, 0x20)                   # headers of a boss that is not used
 GFX = 0x5AFB                                        # in bank $3F, like DATA
 MODES, ACTIVE = 0x6A90, 0x6740                      # collision tables in bank 7
+MODE_COUNT = 0x73
 
 
 def ptr(addr):
@@ -139,19 +145,45 @@ class Rom:
 
     def __init__(self, gb):
         self.gb, self.free = gb, ANIMATION_LISTS
+        self.pictures, self.sheets = OWN_PICTURES, 0
 
     def word(self, bank, addr):
         return int.from_bytes(self.gb.read(bank, addr, 2), "little")
+
+    def list(self, data):
+        at = self.free
+        self.gb.write_free(0x0C, at, data)
+        self.free += len(data)
+        return at
+
+    def draw(self, enemy, animations):
+        """Give an enemy sprites of our own; returns the number of their graphics.
+
+        `animations`: for each, its frames as (duration, picture). They have to be
+        in the order the enemy's code expects.
+        """
+        gb, sheet = self.gb, Sheet()
+        lists = [self.list(animation(*((n, sheet.add(p)) for n, p in frames)))
+                 for frames in animations]
+        gb.write(0x0C, ANIMATIONS + 2 * enemy, ptr(self.list(b"".join(map(ptr, lists)))))
+        where = []
+        for data in sheet.pictures:
+            gb.write_free(PICTURE_BANK, self.pictures, data)
+            where.append(self.pictures)
+            self.pictures += len(data)
+        gb.write(0x0C, PICTURES + 2 * enemy, ptr(self.list(b"".join(map(ptr, where)))))
+        number, at = SHEET_NUMBERS[self.sheets], SHEETS + 0x200 * self.sheets
+        self.sheets += 1
+        gb.write_free(SHEET_BANK, at, sheet.graphics)
+        gb.write(0x3F, GFX + 3 * number, bytes([SHEET_BANK, at >> 8 | 0x80, at & 0xFF]))
+        return number
 
     def look(self, enemy, donor, order=None):
         """Give an enemy the pictures of another, its animations in another order."""
         gb = self.gb
         at = self.word(0x0C, ANIMATIONS + 2 * donor)
         if order:
-            data = b"".join(gb.read(0x0C, at + 2 * n, 2) for n in order)
-            at = self.free
-            gb.write_free(0x0C, at, data)
-            self.free += len(data)
+            at = self.list(b"".join(gb.read(0x0C, at + 2 * n, 2) for n in order))
         gb.write(0x0C, ANIMATIONS + 2 * enemy, ptr(at))
         gb.write(0x0C, PICTURES + 2 * enemy, gb.read(0x0C, PICTURES + 2 * donor, 2))
 
@@ -162,13 +194,15 @@ class Rom:
         self.gb.write(0, CODE_TABLE + 2 * enemy, ptr(addr))
 
 
-def install(gb):
+def install(gb, patra, lanmola):
+    """`patra` and `lanmola` are their art, see bossart.py."""
     rom = Rom(gb)
     _banks(gb)
     _weapons(gb)
     _goriya(gb, rom)
-    _high(gb, rom)
+    _high(gb, rom, patra.child_palette)
     _low(gb, rom)
+    _looks(gb, rom, patra, lanmola)
 
 
 def _banks(gb):
@@ -199,6 +233,16 @@ def _banks(gb):
 
 
 def _weapons(gb):
+    # To everything else, our arrows are what the sword's beam is
+    beam = 0x19
+    for n in range(MODE_COUNT):
+        row = gb.read(7, MODES + 32 * n, 32)
+        gb.write(7, MODES + 32 * n + bosses.ARROW, bytes([row[beam]] * 2))
+    for enemy in range(0x80):
+        bits = bytearray(gb.read(7, ACTIVE + 4 * enemy, 4))
+        bits[2] = bits[2] & ~3 | (3 if bits[3] >> (beam - 24) & 1 else 0)
+        gb.write(7, ACTIVE + 4 * enemy, bits)
+
     def mode(n, **effects):
         row = bytearray(32)
         for name, effect in effects.items():
@@ -209,6 +253,13 @@ def _weapons(gb):
                 row[kind] = effect
         gb.write(7, MODES + 32 * n, row)
     HIT, CLINK, STOP, BURN = 0x21, 0x1B, 0x1C, 0x20
+    # Pols Voice: the sword hurts it as on the NES, and one arrow is enough
+    row = MODES + 32 * 0x21
+    bumps = gb.read(7, row + 4, 6)
+    if set(bumps) - {0x0C, 0x0D, 0x0E}:
+        raise ValueError("Pols Voice is not as expected")
+    gb.write(7, row + 4, bytes(b - 4 for b in bumps))   # the same push, with damage
+    gb.write(7, row + bosses.ARROW, b"\x09\x09")
     mode(bosses.SOFT, link=2, shields=6, swords=HIT, rod=HIT, bomb=HIT, arrow=HIT, silver=HIT,
          boomerang=STOP, seeds=BURN)
     mode(bosses.HARD, link=2, shields=6, swords=CLINK, rod=STOP, arrow=STOP, silver=STOP,
@@ -248,18 +299,32 @@ def _low(gb, rom):
     gb.write(0x3F, GFX + 3 * 0x18, bytes([bank, hi | 0x80, lo]))
 
 
-def _high(gb, rom):
-    names = dict(bosses.ENGINE, LAN_BODY=4, PATRA_PALETTE=0x84, PATRA_BODY=0, PATRA_CHILD=1)
+def _looks(gb, rom, patra, lanmola):
+    # A Lanmola's code picks the palette, as red and blue ones are one enemy
+    gfx = rom.draw(0x71, [*lanmola.heads, lanmola.body])
+    rom.data(0x71, gfx, bosses.SOFT, 0x16, RED)
+    gfx = rom.draw(0x72, [patra.body, patra.child])
+    rom.data(0x72, gfx, bosses.HARD, 0x16, patra.body_palette)
+
+    tiles = oracle_tiles(gb, GFX + 3 * 0x11, 2)
+    front = [oracle_picture(gb, 0x13, addr, tiles) for addr in (0x46D5, 0x46E2)]
+    rom.data(0x76, rom.draw(0x76, [[(16, p) for p in front]]), bosses.FLAME, 0x16, 0)
+
+    tiles = oracle_tiles(gb, GFX + 3 * 0x6E)
+    flames = [pair(tiles[32 * n:32 * n + 32], tiles[32 * n + 32:32 * n + 64]) for n in (6, 8, 10)]
+    flames += [flip_x(p) for p in flames]
+    gfx = rom.draw(0x77, [[(6, p) for p in flames]])
+    rom.data(0x77, gfx, bosses.FLAME, 0x16, 5)
+
+
+def _high(gb, rom, child_palette):
+    names = dict(bosses.ENGINE, LAN_BODY=4, PATRA_BODY=0, PATRA_CHILD=1, CHILD_PALETTE=child_palette)
     source = "".join((bosses.SHARED, bosses.VIRE, bosses.DIGDOGGER, bosses.GOHMA, bosses.LANMOLA,
                       bosses.PATRA, bosses.PEOPLE, bosses.DODONGO, bosses.MANHANDLA))
     at = _code(gb, HIGH, HIGH_END, source, names)
     for enemy, label in {0x71: "lan", 0x72: "pat", 0x75: "vire", 0x76: "zelda", 0x77: "fire",
                          0x7B: "gohma", 0x7C: "dig"}.items():
         rom.code(enemy, at[label])
-    rom.look(0x71, 0x4F, (0, 2, 4, 6, 8, 9))
-    rom.data(0x71, 0x7D, bosses.SOFT, 0x16, 2, 7)
-    rom.look(0x72, 0x4F, (8, 8))
-    rom.data(0x72, 0x7D, bosses.HARD, 0x16, 1, 7)
     gb.write(0x3F, DATA + 4 * 0x75 + 1, b"\x90")        # hurt like any monster
     gb.write(0x3F, EXTRA + 4 * 0x21, b"\x06\x06\xFC\x05")
 

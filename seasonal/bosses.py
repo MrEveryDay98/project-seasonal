@@ -898,7 +898,7 @@ pat:    ld b,a
         call slots
         ret nz
         ld a,$ff
-        ld b,PATRA_PALETTE
+        ld b,0
         call boss_init
         ld h,d
         ld l,$84
@@ -1081,6 +1081,10 @@ pa_live:
         ld (hl),$fc
         inc l
         ld (hl),4
+        ld l,$9b
+        ld a,CHILD_PALETTE
+        ld (hl+),a
+        ld (hl),a
         ld a,PATRA_CHILD
         call animation
         call show1

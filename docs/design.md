@@ -362,6 +362,35 @@ hand out the same things. Better kinds are never replaced by worse ones.
 $5D settings; $64-$71 music and sounds; $72-$7F NES scenery; $44-$47, $49-$4B, $4D-$4F, $51, $53,
 $56, $57, $5A, $5E, $5F, $61-$63 NES sprites.
 
+## Zelda 1's sprites (`seasonal/nessprites.py`, `seasonal/nespictures.py`)
+
+With `look=nes` every sprite is the NES's. The NES's sprite table is 256 tiles, just the room
+that Seasons gives to its objects' sheets ($8000-$8FFF), so all of it is in video memory at
+once, one version for each level, and no sheet is loaded. Three things the table lacks lie in
+the other bank: the small heart, and the sword and the rod at a slant, turned from the
+upright ones when the ROM is built.
+
+`nespictures.py` says which NES tiles stand for which frame of which object. Only pictures are
+exchanged: the objects keep their code, timing and hit boxes. Our pictures are told from the
+game's by the two upper bits of their address. They name palettes by their NES rows; the
+eight palettes are the level's four rows, Link's with the blue and the red ring, and Ganon's
+two in level 9 (elsewhere the pushed block's). An object the table does not know is left out.
+
+The hooks, all of which ask `options.LOOK` first and else do what was there:
+
+| Where | What |
+|---|---|
+| 00:25CB, 00:2772, 00:28CF, 07:49CA (through 00:0020) | which picture a frame has |
+| 00:0E4D (through 00:3EDD) | drawing |
+| 00:0545 (through 00:3F64) | palettes |
+| 00:0ED2 (through 00:00E8) | no shadows and no grass around the feet |
+| 06:450C (through 06:78B6) | Link's pose |
+| 3F:4125, 3F:4307, 3F:445B (3F:714B), 02:512F (02:75BB) | tiles |
+
+Code and pictures are in bank $44, tiles in $45. No memory is used. The straight swords for a
+stab are frames 0, 2, 4 and 6 of item 05: up, right, down, left.
+`tools/check_sprites.py` compares every sprite on the screen with the table in the ROM.
+
 ## Next
 
 The second quest: its levels are read (`--quest 2`) but not built, and a finished file starts

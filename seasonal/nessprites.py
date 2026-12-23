@@ -713,7 +713,10 @@ def _hooks(gb, labels):
         ld e,ourbank
         call $008A
         jp trees
-    sheet:
+    sheet:                      ; b = where to: trees and the digits of prices go to $92
+        ld a,b
+        cp $92
+        jp z,$1670
         ld a,(look_is)
         or a
         ret nz

@@ -356,6 +356,7 @@ ENEMIES = {
     0x43: [GEL, GEL, GEL, hop(-3, -3), hop(3, 3), hop(3, -3), hop(-3, 3)],
     0x48: turning(steps(0xB4), [pair(0xB8, OWN), pair(0xBC, OWN)], [pair(0xAC, OWN), pair(0xB0, OWN)]),
     0x4F: [one(0x44, RED)] * 10,
+    0x50: [NOTHING],            # what spits from a statue
     0x71: [one(0x9E, OWN)] * 4 + [one(0xA0, OWN)],
     0x72: [pair(0xF8, BLUE), Timed(2, one(0xFE, RED), one(0xFC, RED))],
     0x75: [both(0xAC, BLUE), both(0xAE, BLUE)],
@@ -372,6 +373,10 @@ ENEMIES[0x7C][:4] = [join(*(pair(0xD4, LEVEL | x | y, -16 if not x else 0, -16 i
                             for y in (0, Y) for x in (0, X)))] * 4
 
 PARTS = {
+    0x06: [NOTHING],            # the torches, which are part of the room
+    0x07: [NOTHING] * 4,        # shadows, which the NES does not have
+    0x08: [NOTHING],            # something that watches the light in a room
+    0x1D: [NOTHING] * 4,        # a sword of its own: the NES's Darknuts have it in the picture
     0x01: Subids({0: [FAIRY] * 2, 1: [SMALL_HEART] * 2, 2: [RUPEE] * 2, 3: [FIVE] * 2, 4: [one(0x34, BLUE)] * 2,
                   None: [RUPEE] * 2}),
     0x02: [SMALL_SPARK] * 2 + [BIG_SPARK] * 2 + [SMALL_SPARK] * 2 + [NOTHING],
@@ -393,6 +398,7 @@ OLD_MAN, OLD_WOMAN, MERCHANT, MOBLIN = both(0x98, RED), both(0x9A, RED), both(0x
 
 INTERACTIONS = {
     0x03: [cloud(WISPS)] * 3,
+    0x04: [cloud(THIN)] * 5 + [cloud(WISPS)] * 5,
     0x05: [cloud(THICK), cloud(THIN), cloud(WISPS)],
     0x06: [cloud(THIN), cloud(WISPS), cloud(WISPS), cloud(WISPS)],
     0x07: [spray(3), spray(8)],
@@ -406,4 +412,5 @@ INTERACTIONS = {
     0x96: [MOBLIN] * 8,
     0x99: [OLD_MAN] * 8,
     0x9D: [OLD_WOMAN] * 8,
+    0xA0: [NOTHING] * 2,        # the notes over someone who plays
 }

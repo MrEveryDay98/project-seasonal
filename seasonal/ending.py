@@ -11,7 +11,7 @@ All the words come from the NES ROM. The objects here are more kinds of the keep
 """
 import re
 
-from . import art, finish, items
+from . import art, finish, items, options
 from .asm import assemble
 from .caves import game_text
 from .items import ITEMS
@@ -418,6 +418,10 @@ sc_credits:
 cr_1:
     ld l,$80
     call wipe
+    ld a,(look_setting)     ; what the fires left, if its tiles are letters now
+    or a
+    ld l,$C0
+    call nz,wipe
     inc h
     ld a,h
     cp $E0
@@ -623,7 +627,7 @@ def install(gb, rom, texts, keeper, box, music, start, second_quest=False):
     shown, `music` that of the last level, `start` where the adventure begins (group,
     room, season, direction, y, x)."""
     thanks, peace = (texts.add(box + game_text(line) + b"\0") for line in closing_words(rom))
-    names = dict(keeper=keeper, thanks=thanks, peace=peace, text_group=texts.GROUP, level_music=music,
+    names = dict(look_setting=options.LOOK, keeper=keeper, thanks=thanks, peace=peace, text_group=texts.GROUP, level_music=music,
                  ashes=ASHES_PICTURE, power_picture=POWER_PICTURE,
                  triforce=ITEMS[0x1B].picture, power_treasure=ITEMS[TRIFORCE_OF_POWER].treasure,
                  power_subid=ITEMS[TRIFORCE_OF_POWER].subid)

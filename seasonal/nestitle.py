@@ -1,16 +1,21 @@
-"""The title and the story before it in the NES look.
+"""The title, the story before it and the end in the NES look.
 
 The title is the NES's own screen, taken from the user's ROM square by square with some
 left out: it is 32 squares wide and 30 high there, 20 by 18 here. The frame loses the empty
 columns inside it and a row, the cliffs at the sides fall away. The story has the frame of
 vines the NES puts around the words that come after it.
 
+The credits stand between walls of brick, as on the NES. Their letters are sprites and the
+walls the background, which both move up. The NES has no picture for "The End"; here it is
+the same walls all around and the Triforce.
+
 What moves, and the words, are the work of title.py and story.py; only the pictures and
 colours are others.
 """
-from . import story, title
+from . import ending, story, title
+from .items import nes_tile
 from .nescolors import rgb555
-from .nestiles import tile
+from .nestiles import dots, tile
 from .title import BLACK, H, W, NesTitle, Picture
 
 BLANK = 0x24
@@ -28,6 +33,9 @@ DELAYS, NIGHT = bytes([8, 8, 6, 5, 4]), 14    # there are 16 sets of colours bef
 LEAF = 1                                   # the leaves' colours among the sprites'
 WATER = 0xA0                               # sprites that move are not part of the picture
 SIDE, OTHER_SIDE, ALONG, OTHER_ALONG, CORNER = 0xE2, 0xE3, 0xE4, 0xE5, 0xE6
+BRICK, OWNER, TRIFORCE = 0xFA, 0xFC, 0x6E  # tiles; the second is the sign for a copyright
+WALLS, THE_END = (0x0F, 0x30, 0x00, 0x12), "THE END"
+CREDITS, CREDITS_COLOURS, END, END_COLOURS = 0x95, 0xA0, 0x98, 0xA9      # Seasons' headers for them
 VINES, WORDS = (0x0F, 0x29, 0x1A, 0x09), (0x0F, 0x0F, 0x0F, 0x30)
 
 
@@ -122,6 +130,43 @@ def _story(gb, rom):
                 fade_in=0x31A9, fade_out=0x3198)                # from black and to black
 
 
-def install(gb, rom):
-    _title(gb, rom)
-    _story(gb, rom)
+def _credits(look, rom):
+    """Letters for the names, and the brick walls beside them."""
+    t = look.menu_tiles
+    letters = bytearray(0x800)
+    for c in ending.LETTERS + ending.MORE:
+        shape = t.take(OWNER, (0, 1, 1, 1)) if c == "\xA9" else t.letter(c, 1, 0)
+        at = 16 * ending._tile(c)
+        letters[at:at + 32] = bytes(8) + shape + bytes(8)
+    numbers = bytes([1, *[0] * (W - 2), 1]).ljust(32, b"\0") * 32      # 0 is black, 1 a brick
+    look.header("gfx", [(0x8000, 0, bytes(letters)), (0x9000, 0, bytes(16) + t.common[BRICK]),
+                        (0x9800, 0, numbers), (0x9800, 1, bytes(1024))], CREDITS)
+    look.palettes({0: WALLS}, CREDITS_COLOURS)
+    look.palettes({0: (0x0F, 0x30, 0x30, 0x30), 1: (0x0F, 0x16, 0x16, 0x16)}, CREDITS_COLOURS, sprites=True)
+
+
+def _the_end(look, rom):
+    t = look.menu_tiles
+    half = dots(nes_tile(rom, TRIFORCE))
+    whole = [row + row[::-1] for row in half]
+    tiles = [bytes(16), t.common[BRICK]] + [
+        tile([row[x:x + 8] for row in whole[y:y + 8]]) for y in (0, 8) for x in (0, 8)]
+    numbers = [[1 if x in (0, W - 1) or y in (0, H - 1) else 0 for x in range(W)] for y in range(H)]
+    attrs = [[0] * W for _ in range(H)]
+    for i in range(4):
+        y, x = 6 + i // 2, W // 2 - 1 + i % 2
+        numbers[y][x], attrs[y][x] = 2 + i, 1
+    for i, c in enumerate(THE_END):
+        if c != " ":
+            tiles.append(t.letter(c, 1, 0))
+            numbers[10][(W - len(THE_END)) // 2 + i] = len(tiles) - 1
+    maps = [b"".join(bytes(row).ljust(32, b"\0") for row in rows) for rows in (numbers, attrs)]
+    look.header("gfx", [(0x9000, 0, b"".join(tiles)), (0x9800, 0, maps[0]), (0x9800, 1, maps[1])], END)
+    look.palettes({0: WALLS, 1: (0x0F, 0x16, 0x27, 0x30)}, END_COLOURS)
+
+
+def install(look, rom):
+    _title(look.gb, rom)
+    _story(look.gb, rom)
+    _credits(look, rom)
+    _the_end(look, rom)

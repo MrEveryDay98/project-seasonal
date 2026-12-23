@@ -689,6 +689,6 @@ def install(gb, world, ts, levels):
     look = Look(gb)
     nesrooms.install(look, world, ts, levels)
     nesmenus.install(look, world)
-    nestitle.install(gb, world.rom)
+    nestitle.install(look, world.rom)
     look.write()
     return look

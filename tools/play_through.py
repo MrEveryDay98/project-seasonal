@@ -526,7 +526,7 @@ class Hero(Arena):
             self.need(f"{name}: {' '.join(ITEMS[room['item']].name.split())}", self.take_item(k) or self.take_item(k))
 
     def beat(self, n, name):
-        kind = DUNGEON_KINDS[n]
+        kind, k = DUNGEON_KINDS[n], self.here
         for need in {SHOTS: (BOW_ITEM, ARROWS), FEED: (BOMBS,), BLOW: (FLUTE_ITEM,),
                      BY_SILVER: (BOW_ITEM, SILVER)}.get(WAY.get(n), ()):
             self.need(f"{name}: {ITEMS[need].name} for {kind.name}", self.has(need))

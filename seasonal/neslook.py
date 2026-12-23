@@ -17,9 +17,9 @@ from .nescolors import words
 
 FRONT = 0x72                              # headers for graphics and palettes
 ROOMS = {(4, 0): 0x73, (4, 1): 0x74, (5, 0): 0x75, (5, 1): 0x76}      # group, upper half
-STORE, STORE_END = 0x77, 0x80             # tiles and screens
+STORE, STORE_END = 0x77, 0x7F             # tiles and screens; the bank after them has the letters
 OWN = 0xC0                                # headers from here on are not in the game's tables
-AT0, AT4 = 0x3F64, 0x7E02                 # free places in banks 0 and 4
+AT4 = 0x7E02                              # a free place in bank 4
 FOUND = 0xCEC0                            # eight bytes the game uses while it draws a square
 
 HEADERS = f"""
@@ -542,9 +542,12 @@ class Look:
 
     def write(self):
         gb = self.gb
-        code, _ = assemble(HEADERS, AT0)
-        gb.write_free(0, AT0, code)
-        call = b"\xCD" + AT0.to_bytes(2, "little")
+        at, end = self.room_in_bank_0       # nesmenus.py has made it
+        code, _ = assemble(HEADERS, at)
+        if at + len(code) > end:
+            raise ValueError("no room in bank 0")
+        gb.write(0, at, code)
+        call = b"\xCD" + at.to_bytes(2, "little")
         for name, at in LOADERS.items():
             gb.write(0, at, call, expect=b"\x6F\xF0\x70" if name == "palettes" else b"\x5F\xF0\x70")
         self._front()
@@ -682,8 +685,9 @@ def _list(places, follow):
 
 
 def install(gb, world, ts, levels):
-    from . import nesrooms
+    from . import nesmenus, nesrooms
     look = Look(gb)
     nesrooms.install(look, world, ts, levels)
+    nesmenus.install(look, world)
     look.write()
     return look

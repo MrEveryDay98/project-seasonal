@@ -21,6 +21,7 @@ VALUES = {"look": ("Seasons", "Classic"), "sword": ("Swing", "Stab"),
           "music": ("Seasons", "Classic", "Ages", "Awakening"), "sound": ("Seasons", "Classic")}
 ROWS = 6, 9, 12, 15                        # of the four signs; each is two tiles high
 SIGN_X, VALUE_X, LONGEST = 2, 9, 9
+OTHER_SIGNS = 0x1800                       # how far on in our bank the NES look has its tiles
 OLD, OLD_END = 0x4AE9, 0x4C97              # bank 2: the game link's code
 
 
@@ -239,6 +240,12 @@ tiles:                      ; hl: from, bc: how many bytes. The screen is off
     xor a
     ld ($FF4F),a
     ld de,$8800
+    ld a,(first)            ; the look; nesmenus.py has the same tiles without wood
+    or a
+    jp z,copy
+    ld a,h
+    add a,{OTHER_SIGNS >> 8}
+    ld h,a
     jp copy
 
 plank:                      ; hl: place on the map, b: first tile, c: how wide

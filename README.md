@@ -21,6 +21,17 @@ are ignored by git; keep it that way.
 
     python -m seasonal build   path/to/nes.nes path/to/seasons.gbc   # build/seasonal.gbc
 
+Seasons has nothing that looks like two of the bosses, Patra and Lanmola. By default
+they are drawn from your NES ROM. You can choose something else:
+
+    --boss-art seasons      # related monsters of Seasons
+    --ages ROM              # Patra: Eyesoar from Oracle of Ages, US, MD5 c4639cc61c049e5a085526bb6cac03bb
+    --awakening ROM         # Lanmola: the one from Link's Awakening DX, US, MD5 7351daa3c0a91d8f6fe2fbcca6182478
+
+The last two need those ROMs, are optional and can be combined; they only change how
+the bosses look. Version 1.2 of Link's Awakening DX was tested; 1.0 and 1.1 are accepted
+if their sprites are in the same place. The builder prints what it used.
+
 Other commands inspect the NES data:
 
     python -m seasonal extract path/to/nes.nes    # build/q1_world.json
@@ -35,6 +46,7 @@ Add `--quest 2` for the second quest.
     python tools/crosscheck_6502.py path/to/nes.nes   # needs py65
     python tools/playtest.py build/seasonal.gbc       # needs pyboy, pillow
     python tools/check_caves.py path/to/nes.nes build/seasonal.gbc doors   # or wares
+    python tools/check_foes.py path/to/nes.nes build/seasonal.gbc   # fights every dungeon monster
     python tools/check_map.py build/seasonal.gbc      # the same
     python tools/check_rooms.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc
 

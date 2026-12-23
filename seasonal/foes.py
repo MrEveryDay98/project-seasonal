@@ -60,7 +60,7 @@ DUNGEON_KINDS = {
     0x2D: Kind("Bubble", 0x15, 0, counts=False),
     0x30: Kind("Gibdo", 0x12, 0),
     0x31: Kind("Dodongo", 0x79, 0),             # a room of three
-    0x32: Kind("Dodongo", 0x79, 0),
+    0x32: Kind("Dodongo", 0x79, 0, ((0x58, 0x98),)),
     0x33: Kind("blue Gohma", 0x7B, 0x11),       # three arrows
     0x34: Kind("red Gohma", 0x7B, 0x10),        # one arrow
     0x37: Kind("Zelda", 0x76, 0, ((0x58, 0x78),), counts=False),

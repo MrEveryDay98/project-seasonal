@@ -38,9 +38,6 @@ space, so one column and two rows are spare. How to fill them is undecided.
 
 ## Enemies
 
-`oracles-disasm` has code for nearly the whole NES cast. No files were found
-for Patra or Lanmola, which will need writing.
-
 On the overworld (`seasonal/enemies.py`) the NES decides which monsters a screen
 has and how many. Each becomes its Seasons counterpart with Seasons' own
 behaviour, health and drops, placed on a random open square.
@@ -55,6 +52,54 @@ behaviour, health and drops, placed on a random open square.
 - The pond fairies are Seasons' great fairy.
 - Not carried over: on 20 NES screens monsters walk in from the edges one by one.
   Here they are on the screen when it loads, as Seasons does it.
+
+### In the levels (`seasonal/foes.py`)
+
+`DUNGEON_KINDS` maps NES monster numbers to enemies; `objects()` makes a room's object
+list. Ordinary monsters are Seasons' own, with its health and drops. Exceptions: the
+Goriya uses the art of the boss one, and Pols Voice can be cut (two cuts of the first
+sword) and dies from one arrow, as on the NES.
+
+Seasons' bosses expect their own room, story and tools, so `seasonal/bosses.py` has code
+for most of them. The engine runs bosses from banks $0E and $0F; we run them from copies
+in $58 and $59, where the bosses we do not need make way. A hook in bank 0 ($3F54) picks
+the bank. All of them wait for the doors, stop the music and start the boss theme; the
+last one to die gives the level's music back, sets bit 7 of the room's flags and leaves
+the enemy count at 0. With that bit set none appears.
+
+| NES | Here | Beaten by |
+|---|---|---|
+| Aquamentus, Moldorm | Seasons' own | sword |
+| Dodongo, one or three | Seasons' own, without spikes to throw it on | two bombs, eaten |
+| Manhandla | Seasons' own; heads can be hurt at any time | sword, bombs |
+| Digdogger | Seasons' art; splits into one or three | flute, then sword |
+| Gohma, red and blue | Seasons' art, walks along the top wall | arrows into the open eye: one, three |
+| Gleeok, 2 to 4 heads | Seasons' art, NES rules with loose heads | sword on the heads |
+| Vire | small one of Seasons' art, splits into two Keese | sword |
+| Lanmola, red and blue | new, moves on the squares as on the NES | sword |
+| Patra, two kinds | new, two orbits | sword, the eight small ones first |
+| Ganon | Seasons' art; unseen until hit | sword, then a silver arrow |
+| Zelda and her fires | Seasons' art | sword puts out the four fires |
+
+- Weapons: the engine has a table of effects for each kind of weapon. Arrows had no kind
+  of their own, so $10 is an arrow and $11 a silver one. For all monsters not named above
+  they do what the sword's beam does.
+- Unlike the NES, smoke does not stun Dodongo, and a Gel clings to Link instead of hurting.
+
+### Sprites from elsewhere (`seasonal/sprites.py`, `seasonal/bossart.py`)
+
+`sprites.py` turns NES pattern tiles, or pictures of the Oracle games, into a sheet of
+8x16 tiles, pictures and animations for the engine. It knows nothing about monsters.
+`bossart.py` holds the looks of Patra and Lanmola: from the NES ROM, from Seasons
+(Digdogger's eye, Moldorm), from Ages (Eyesoar) or from Link's Awakening DX (its desert
+Lanmola). Every source fills the same list of animations, so code and behaviour are the
+same for all of them.
+
+Our sheets, one for each of Zelda, the fires, Patra and Lanmola, are in bank $1A from
+$70E0, their pictures in bank $12 from $7C7F, their animations in bank $0C from $7EA0.
+
+`tools/check_foes.py` goes to a real room for each kind, lets it hurt Link, beats it
+with the real weapons and checks what is left.
 
 ## Quest 2 numbering
 
@@ -142,7 +187,6 @@ so on). Cave indexes refer to slots; use `level_number` for display.
 ## Next
 
 1. Items, and opening the secrets that hide caves.
-2. Level 1 through Aquamentus.
 
 ### Later, once the whole game works
 

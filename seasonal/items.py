@@ -113,7 +113,7 @@ ICONS = {"candle": Art(3, "nes", (0x26,), finish.CANDLE),
 WIDE = ("raft", "ladder", "triforce")
 # A Finish needs one of the palettes whose colour 1 is black: GREEN to ORANGE.
 PALETTES = {"blue candle": BLUE, "red candle": RED, "bow": ORANGE, "arrow": RED,
-            "silver arrow": BLUE, "raft": ORANGE, "ladder": ORANGE, "triforce": GOLD, "recorder": GREEN}
+            "silver arrow": BLUE, "raft": ORANGE, "ladder": ORANGE, "triforce": GOLD, "recorder": ORANGE}
 ONE, TWO = 0, 3                     # animations: 8 or 16 pixels wide
 
 

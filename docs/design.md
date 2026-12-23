@@ -38,9 +38,6 @@ space, so one column and two rows are spare. How to fill them is undecided.
 
 ## Enemies
 
-`oracles-disasm` has code for nearly the whole NES cast. No files were found
-for Patra or Lanmola, which will need writing.
-
 On the overworld (`seasonal/enemies.py`) the NES decides which monsters a screen
 has and how many. Each becomes its Seasons counterpart with Seasons' own
 behaviour, health and drops, placed on a random open square.
@@ -55,6 +52,54 @@ behaviour, health and drops, placed on a random open square.
 - The pond fairies are Seasons' great fairy.
 - Not carried over: on 20 NES screens monsters walk in from the edges one by one.
   Here they are on the screen when it loads, as Seasons does it.
+
+### In the levels (`seasonal/foes.py`)
+
+`DUNGEON_KINDS` maps NES monster numbers to enemies; `objects()` makes a room's object
+list. Ordinary monsters are Seasons' own, with its health and drops. Exceptions: the
+Goriya uses the art of the boss one, and Pols Voice can be cut (two cuts of the first
+sword) and dies from one arrow, as on the NES.
+
+Seasons' bosses expect their own room, story and tools, so `seasonal/bosses.py` has code
+for most of them. The engine runs bosses from banks $0E and $0F; we run them from copies
+in $58 and $59, where the bosses we do not need make way. A hook in bank 0 ($3F54) picks
+the bank. All of them wait for the doors, stop the music and start the boss theme; the
+last one to die gives the level's music back, sets bit 7 of the room's flags and leaves
+the enemy count at 0. With that bit set none appears.
+
+| NES | Here | Beaten by |
+|---|---|---|
+| Aquamentus, Moldorm | Seasons' own | sword |
+| Dodongo, one or three | Seasons' own, without spikes to throw it on | two bombs, eaten |
+| Manhandla | Seasons' own; heads can be hurt at any time | sword, bombs |
+| Digdogger | Seasons' art; splits into one or three | flute, then sword |
+| Gohma, red and blue | Seasons' art, walks along the top wall | arrows into the open eye: one, three |
+| Gleeok, 2 to 4 heads | Seasons' art, NES rules with loose heads | sword on the heads |
+| Vire | small one of Seasons' art, splits into two Keese | sword |
+| Lanmola, red and blue | new, moves on the squares as on the NES | sword |
+| Patra, two kinds | new, two orbits | sword, the eight small ones first |
+| Ganon | Seasons' art; unseen until hit | sword, then a silver arrow |
+| Zelda and her fires | Seasons' art | sword puts out the four fires |
+
+- Weapons: the engine has a table of effects for each kind of weapon. Arrows had no kind
+  of their own, so $10 is an arrow and $11 a silver one. For all monsters not named above
+  they do what the sword's beam does.
+- Unlike the NES, smoke does not stun Dodongo, and a Gel clings to Link instead of hurting.
+
+### Sprites from elsewhere (`seasonal/sprites.py`, `seasonal/bossart.py`)
+
+`sprites.py` turns NES pattern tiles, or pictures of the Oracle games, into a sheet of
+8x16 tiles, pictures and animations for the engine. It knows nothing about monsters.
+`bossart.py` holds the looks of Patra and Lanmola: from the NES ROM, from Seasons
+(Digdogger's eye, Moldorm), from Ages (Eyesoar) or from Link's Awakening DX (its desert
+Lanmola). Every source fills the same list of animations, so code and behaviour are the
+same for all of them.
+
+Our sheets, one for each of Zelda, the fires, Patra and Lanmola, are in bank $1A from
+$70E0, their pictures in bank $12 from $7C7F, their animations in bank $0C from $7EA0.
+
+`tools/check_foes.py` goes to a real room for each kind, lets it hurt Link, beats it
+with the real weapons and checks what is left.
 
 ## Quest 2 numbering
 
@@ -82,7 +127,7 @@ so on). Cave indexes refer to slots; use `level_number` for display.
   (`_square_corners`). No route opens or closes.
 - Where the dropped column was a screen's left wall, the wall takes column 1
   (`_close_sides`). `check_rooms.py` fails if any screen exit leads into something
-  solid. The raft docks and the Lost Hills stairs down are shut until those work.
+  solid, apart from the raft docks and the Lost Hills.
 - The wall under the ladder at the top of 1F is false, as on the NES.
 - Every cliff face is one square tall, so the rim always follows the foot. Uneven
   heights, or faces at different depths drawn as one band, break the perspective.
@@ -91,13 +136,67 @@ so on). Cave indexes refer to slots; use `level_number` for display.
 - Level entrances use Syrup's hut where the NES had a tree, and the Snake's Remains
   door elsewhere, fitted into three squares with ordinary cliff edges. Statues are Tarm Ruins totems; Armos are Seasons' Armos.
 - Secrets are shown, not hidden: burnable trees are brown and never part of a big
-  tree, and bombable walls use Seasons' own cracked wall. Both stay solid until
-  fire and bombs work.
+  tree, and bombable walls use Seasons' own cracked wall.
 - Decor breaks up barren ground. Grass and pale patches are only looks. Cacti and
   skulls are solid squares the NES does not have, so they only stand where all
   eight squares around them are open and can never block a route.
-- Water and trees are plain walls for now, so the flippers, raft and candle will
-  need them changed.
+- Water is a wall. Link has no flippers; the raft and ladder open the way in memory.
+- Two caves of the NES open inside a cliff and a wood after a rock is pushed (screens 1D
+  and 49). Ours open on the nearest ground beside them (`Tileset.reveal`). Marked rocks
+  have bare soil around them, for they slide a square.
+
+## Items (`seasonal/items.py`)
+
+`ITEMS` maps every NES item number to a Seasons treasure. The treasure objects have
+subid $20 plus the NES number (table at 15:7E00), so shops, caves, levels and monsters all
+hand out the same things. Better kinds are never replaced by worse ones.
+
+| NES item | Here |
+|---|---|
+| swords, shields, boomerangs, bombs, rod, bracelet, recorder, meat, letter, keys, map, compass, rupees, hearts | the Seasons item nearest to it |
+| candle | throws one flame, an ember seed's: blue once a screen, red as often as you like. Needs no seeds and opens no seed menu |
+| bow and arrows | an arrow costs a rupee and needs both bow and arrows; silver ones do twice the harm |
+| rod | swings, and shoots a beam; with the book the beam burns where it hits |
+| rings | half and a quarter of the harm, and a blue or red tunic. They are worn at once; the ring menu is not used |
+| potions | save Link once or twice when his hearts run out, like Seasons' own potion, instead of being drunk from the menu |
+| raft, ladder, book, silver arrows, magic key and others without a counterpart | treasure flags that Seasons leaves unused, saved with the file |
+| Triforce pieces | Seasons' essences, in the menu too |
+
+- Pictures: `ICONS` is the one table that says where each comes from. Candle, bow, arrows,
+  raft and ladder are the NES sprites, read from the ROM by tile number, in Seasons'
+  palettes; the Triforce is art that Seasons only shows in its credits. The NES draws no
+  outlines, so the colours are assigned such that something dark or strong stands out on
+  grass, sand, water and the status bar. They go into gaps of an icon sheet (1B:7A20).
+- The third page of the menu showed essences, the season and pieces of heart. Now it has
+  the Triforce and "save".
+- Words replace lines of Seasons that this game never shows (`UNUSED`), in their space.
+- Code: banks $06 (from $7800: candle, bow, rings, potions) and $07 (from $7900: arrow,
+  rod's beam, book). An arrow is item $28.
+- Gasha seeds, the ring menu, tree seeds, Maple and seasons are never given or called.
+
+## Secrets and ways across (`seasonal/secrets.py`)
+
+- `secrets()` lists each: 22 walls to bomb, 16 trees to burn, 4 rocks, a gravestone, 4
+  Armos and the recorder's pond, then the bracelet under a statue and the heart container
+  on the coast. That is every one with something behind it in the first quest. Walls and
+  trees that only matter in the second quest look the same but do not react.
+- Opening one puts a cave mouth ($E8) or stairs ($E7) on the map, plays the secret sound
+  and sets bit 6 ($40) of the screen's room flags. Seasons uses bit 4 for "visited" and 5
+  for "item taken" there. The room is redrawn from that bit when Link comes back; a rock
+  that was pushed stays where it went.
+- Rocks and the gravestone move up or down only, as on the NES. Rocks need the bracelet.
+- Raft: from the docks of 3F and 55 up to 2F and 45, and back. Ladder: over one square of
+  water in the six screens the NES allows (read from its ROM).
+- Lost Woods (61) and Lost Hills (1B) take their steps from the NES ROM. The exits east
+  and west respectively always work.
+- The recorder's whirlwind visits finished levels in turn: upward if Link last faced up
+  or right, else downward. At the pond it first opens Level 7, on every visit until it is
+  open.
+- All of it is in bank $60, called from four hooks: a room is loaded (04:5D94), every
+  frame (05:54AB), a square is broken (06:472A), the recorder ends (06:4D08). State is in
+  $C580-$C58C, which is not saved. Our objects are interaction $15.
+- `tools/check_secrets.py` opens every secret with its item, comes back, and goes in. It
+  also tries each crossing, maze, the wind and what every item does.
 
 ## Caves
 
@@ -108,14 +207,12 @@ so on). Cave indexes refer to slots; use `level_number` for display.
   cave, and a second with three stairs for the caves that lead to one another.
 - `entrances(world)` gives each screen's cave, what hides it, the square of its mouth
   and where Link comes out. The warps of every first-quest cave exist from the start,
-  so opening a secret only takes a door square ($E8) on the map. Nothing does that
-  yet: only the mouths in plain view (metatiles in `DOORS`) are open.
+  so opening a secret only takes a door square on the map (see above).
 - People and wares are the ids of Seasons characters who live in rooms this game cannot
   reach. Their code jumps to ours in bank $48, which looks up a script and a picture
   by subid. The scripts are built in `Cast`, in the game's own script language.
 - Lines, wares and prices are read from the NES ROM. The items themselves come from
-  `items.py`; until it has an `install`, `Cast._stand_ins` makes plain treasure
-  objects, some with pictures that do not fit.
+  `items.py`.
 - Shops work like Seasons': look at a ware and press A. Prices are the game's own shop
   digits, drawn above the ware. Amounts the game has no code for replace unused ones.
 - Taken gifts are remembered by the room flag; the door repair charge is too. The
@@ -123,7 +220,7 @@ so on). Cave indexes refer to slots; use `level_number` for display.
 - Differences from the NES: keys are not sold, because a key belongs to one level in
   this engine. The money game does not turn over the other two rupees.
 - The engine takes two doors side by side for one wide door. Link often comes out just
-  right of a secret, so metatile $E8 is left out of that rule.
+  right of a secret, so metatiles $E8 and $E7 are left out of that rule.
 - `tools/check_caves.py` walks through every cave and tries one of each kind.
 
 ## Map screen
@@ -141,8 +238,7 @@ so on). Cave indexes refer to slots; use `level_number` for display.
 
 ## Next
 
-1. Items, and opening the secrets that hide caves.
-2. Level 1 through Aquamentus.
+1. The ending, and playing the whole game through from the start.
 
 ### Later, once the whole game works
 

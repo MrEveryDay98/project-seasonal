@@ -162,13 +162,12 @@ def opening(roms, part, parts):
         stays = g.tile(spot) == tile
         wet = any(t in WATER_IDS for t in g.layout()) if kind == secrets.TUNE else False
         cave = g.entrances[room][0]
-        inside = True
-        if cave >= FIRST_CAVE:
-            g.quiet = True
-            g.hold(g.beside(spot), 24)
-            g.gb.tick(120, True)
-            inside = g.state[:2] == (caves.GROUP, room)
-            g.read()
+        g.quiet = True
+        g.hold(g.beside(spot), 24)
+        g.gb.tick(120, True)
+        inside = (g.state[:2] == (caves.GROUP, room) if cave >= FIRST_CAVE
+                  else g.state[0] != 4)                # a level
+        g.read()
         ok = shut and opened and stays and inside and not wet
         g.check(what + ("" if ok else f" (shut {shut}, opened {opened}, stays {stays}, "
                         f"inside {inside}, state {g.state})"), ok)

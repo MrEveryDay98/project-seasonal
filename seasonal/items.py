@@ -14,6 +14,7 @@ secrets.py.
 """
 from typing import NamedTuple
 
+from . import bosses
 from .art import decompress
 from .asm import assemble
 from .sprites import from_nes
@@ -506,6 +507,8 @@ arrow:
     ld (hl),{PALETTES["silver arrow"]}
     inc l
     ld (hl),{PALETTES["silver arrow"]}
+    ld l,$24
+    ld (hl),{0x80 | bosses.SILVER_ARROW}
     ld l,$28
     ld (hl),$F8                 ; damage
     ld l,$3A
@@ -605,7 +608,7 @@ def _using(gb):
     gb.write(7, 0x5B78, b"\xC3" + word(at["rod"]), expect=b"\xFE\x08\xC0\xCD\xC6\x3A")
     gb.write(7, 0x5B75, b"\0\0\0", expect=b"\xFA\xB6\xCC")
     gb.write(7, 0x5D45, b"\xCD" + word(at["beam"]) + b"\0\0\0", expect=b"\x01\x81\x07\xCD\xB1\x24")
-    gb.write(7, 0x6351 + 4 * ARROW, b"\x99\x22\xFC\x00", expect=b"\x99\xAA\xFC\x00")
+    gb.write(7, 0x6351 + 4 * ARROW, bytes([0x80 | bosses.ARROW, 0x22, 0xFC, 0]), expect=b"\x99\xAA\xFC\x00")
 
     # An arrow has four looks: up, right, down, left.
     slot = 2 * ICONS["arrow"].slot

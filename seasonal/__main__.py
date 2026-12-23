@@ -15,6 +15,11 @@ def main():
     ap.add_argument("seasons_rom", nargs="?", help="needed for build")
     ap.add_argument("--quest", type=int, choices=[1, 2], default=1)
     ap.add_argument("--out", default="build")
+    art = ap.add_argument_group("boss art (build)", "looks of two bosses that Seasons does not have")
+    art.add_argument("--boss-art", choices=["nes", "seasons"], default="nes",
+                     help="draw them from the NES ROM (default) or from related Seasons monsters")
+    art.add_argument("--ages", metavar="ROM", help="Oracle of Ages, for Patra")
+    art.add_argument("--awakening", metavar="ROM", help="Link's Awakening DX 1.2, for Lanmola")
     args = ap.parse_args()
     try:
         rom = NesRom.load(args.nes_rom)
@@ -29,11 +34,13 @@ def main():
         if not args.seasons_rom:
             ap.error("build needs both ROMs: NES first, then Seasons")
         try:
-            data, ts = build.build(world, args.seasons_rom)
+            data, ts = build.build(world, args.seasons_rom,
+                                   dict(style=args.boss_art, ages=args.ages, awakening=args.awakening))
         except (OSError, ValueError) as e:
             sys.exit(f"error: {e}")
         with open(os.path.join(args.out, "seasonal.gbc"), "wb") as f:
             f.write(data)
+        print("boss art: Patra from {}, Lanmola from {}".format(*(a.source for a in ts.boss_art)))
         print(f"wrote {args.out}/seasonal.gbc "
               f"(metatiles per region: {[len(m) for m in ts.metatiles]}, {len(ts.gfx)} extra tiles)")
     elif args.command == "extract":

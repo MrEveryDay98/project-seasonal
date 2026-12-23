@@ -24,7 +24,10 @@ CODE_AT = 0x4700                           # after those tables; and then the pi
 PLACES = 0x7C00                            # where each of them is
 STEP = 0x200                               # as much as the engine copies in a frame
 LEVELS = range(10)                         # 0 is the overworld and its caves
-DUNGEON, ROOM, FRAME = 0xCC55, 0xCC4C, 0xCC00
+DUNGEON, GROUP, ROOM, FRAME = 0xCC55, 0xCC49, 0xCC4C, 0xCC00
+KEESE = {0x1B: pictures.BLUE, 0x1C: pictures.RED, 0x1D: pictures.LEVEL}
+# Where the NES has the monsters with a row of their own, which, and Ganon's colours
+BOSS_ROWS, BOSS_KINDS, TRANSFERS, GANON_COLOURS = 0xEA59, 0xEA62, 0xA000, 0xAF64
 
 # class: (page of our table, the site that asks "which picture is frame bc/2 of object de?",
 # the engine's table of pictures, the bank that is in)
@@ -32,7 +35,8 @@ LOOKUPS = {"interactions": (0, 0x25CB, 0x54F5, 0x14), "enemies": (0, 0x2772, 0x6
            "parts": (0, 0x28CF, 0x7237, 0x15), "items": (7, 0x49CA, 0x6461, 7)}
 ASK, DRAW, SHADOW, DYE, GRASS = 0x0020, 0x3EDD, 0x3EF1, 0x3F64, 0x00E8     # free in bank 0
 EMPTY = 0x15, 0x7B00                       # as many zeros as we have pictures, at most 512
-LINK_STUB, LOAD_STUB, COMMON_STUB = 0x78B6, 0x714B, 0x75BB     # in banks 6, $3F and 2
+LINK_STUB, LOAD_STUB, ROOM_STUB, COMMON_STUB = 0x78B6, 0x714B, 0x717B, 0x75BB   # banks 6, $3F, $3F, 2
+REFRESH, UNUSED = 0x4154, 0x4327       # in bank $3F: what a scroll ends with, and its first step
 
 
 def word(n):
@@ -104,17 +108,51 @@ def extras(rom):
     return heart + slanted(common[16 * 0x20:16 * 0x22]) + slanted(common[16 * 0x4A:16 * 0x4C])
 
 
-def palettes(rom, level):
-    """The level's four rows, and Link's again with the blue and with the red ring."""
-    info = rom.word(6, 0x8014 + 2 * level) if level else rom.word(6, 0x8014)
+def palettes(rom, level, last=None):
+    """The level's four rows, and Link's again with the blue and with the red ring. `last` is
+    another fourth row."""
+    info = rom.word(6, 0x8014 + 2 * level)
     rows = rom.read(6, info + 0x13, 16)
     rows = [rows[i:i + 4] for i in range(0, 16, 4)]
+    rows[3] = last or rows[3]
     cloth = 0x32, 0x16
     return b"".join(map(nescolors.words, rows + [bytes([rows[0][0], c]) + rows[0][2:] for c in cloth]))
 
 
-KEESE = {0x1B: pictures.BLUE, 0x1C: pictures.RED, 0x1D: pictures.LEVEL}
-GANON = b"".join(map(nescolors.words, ((0x0F, 0x16, 0x2C, 0x3C), (0x0F, 0x07, 0x17, 0x30))))
+# The fourth row changes from room to room. In a level it goes with the first monster if that
+# is one of nine; outdoors with the thing that can be pushed there. These are the numbers the
+# NES has for the pieces of data that change it.
+ROCK_EVEN, ROCK_ODD, GRAVE, NO_ROCK = 0x22, 0x24, 0x20, 0x7A
+GANON = 0x3E
+
+
+def fourth_row(rom, number):
+    at = rom.word(6, TRANSFERS + number)
+    return rom.read(6, at + 3, 4)                  # after the address and the length
+
+
+def row_of_room(rom, level, monsters):
+    """None for the level's own."""
+    if monsters and monsters[0] == GANON:          # his own two come besides; this is his ashes'
+        return bytes([0x0F]) + rom.read(4, GANON_COLOURS + 6, 3)
+    kinds = rom.read(7, BOSS_KINDS, 9)
+    if monsters and monsters[0] in kinds:
+        return fourth_row(rom, rom.read(7, BOSS_ROWS, 9)[kinds.index(monsters[0])])
+    return None
+
+
+def row_outdoors(rom, room):
+    """`room` as in world.py. The last thing counts, as the NES goes over the squares."""
+    thing = room["special"][-1][2] if room["special"] else None
+    odd = room["palette_inner"] & 1
+    return fourth_row(rom, {"push gravestone": GRAVE, "push rock": ROCK_ODD if odd else ROCK_EVEN}
+                      .get(thing, NO_ROCK))
+
+
+def ganon(rom):
+    """Blue, and brown."""
+    colours = rom.read(4, GANON_COLOURS, 6)
+    return b"".join(nescolors.words(b"\x0F" + c) for c in (colours[3:], colours[:3]))
 
 
 # -- pictures as data ----------------------------------------------------------
@@ -391,13 +429,7 @@ blink:
     jr all
 byroom:
     push hl
-    ld a,(room+1)
-    and 1
-    add a,rooms
-    ld h,a
-    ld a,(room)
-    ld l,a
-    ld a,(hl)
+    call inroom
     pop hl
 all:
     or $80
@@ -502,20 +534,60 @@ first:
     ld a,l
     cp $40
     jr nz,usual
-    call level
+    call colourset
+    pop af
+    ret
+inroom:                     ; what is noted for this room: colours, and in the lower bits Keese
+    ld a,(group)
+    and 1
+    add a,rooms
+    ld h,a
+    ld a,(room)
+    ld l,a
+    ld a,(hl)
+    ret
+colourset:                  ; hl = the colours for this room
+    call inroom
+    rrca
+    rrca
+    rrca
+    and $1F
+    ld l,a
+    ld h,0
+    add hl,hl
+    add hl,hl
+    add hl,hl
+    add hl,hl
     push de
-    add a,a
-    add a,a
-    add a,a
-    add a,a
-    ld e,a
-    ld d,0
-    ld hl,colour
+    ld d,h
+    ld e,l
+    add hl,hl
     add hl,de
-    add hl,de
+    ld de,colour
     add hl,de
     pop de
+    ret
+row:                        ; the row that goes with the room
+    call colourset
+    ld de,24
+    add hl,de
+    ldh a,($70)
+    push af
+    ld a,2
+    ldh ($70),a
+    ld de,$DED8
+    ld b,8
+copy:
+    ld a,(hl+)
+    ld (de),a
+    inc e
+    dec b
+    jr nz,copy
+    ldh a,($A5)
+    or 8
+    ldh ($A5),a
     pop af
+    ldh ($70),a
     ret
 level:
     ld a,(dungeon)
@@ -526,6 +598,7 @@ level:
 
 ; ---- tiles: all of the level's. With the screen on that takes some frames.
 load:
+    call row
     call level
     add a,a
     ld hl,sets
@@ -559,26 +632,26 @@ piece:
 
 
 def install(gb, world, rooms=()):
-    """`rooms`: (group, room, its monsters by their NES numbers), for those that have their
-    colour by the room they are in."""
+    """`rooms`: (group, room, level, its monsters by their NES numbers) of the levels."""
     rom = world.rom
     places = _tiles(gb, rom)
     # The code comes first, so that it does not move; what it refers to is found on a second go
-    names = {**PAGES, "shield": 0xC6A9, "frame": FRAME, "room": ROOM, "dungeon": DUNGEON,
+    names = {**PAGES, "shield": 0xC6A9, "frame": FRAME, "room": ROOM, "group": GROUP, "dungeon": DUNGEON,
              "tilebank": TILE_BANK, "emptypage": EMPTY[1] >> 8, "places": PLACES, **_bank_0(gb)}
     unknown = dict.fromkeys(("poses", "small", "magic", "ganon", "colour", "sets"), 0)
     data = Data(CODE_AT + len(assemble(CODE, CODE_AT, {**names, **unknown})[0]))
     frames, small, magic = pictures.link()
     lists = [data.add(b"".join(places[n] for n in (*tile_sets(rom)[1][level], "extras")) + b"\0")
              for level in LEVELS]
+    notes, colours = _colours(world, rooms)
     code, labels = assemble(CODE, CODE_AT, {
-        **names, "ganon": data.add(GANON), "sets": data.add(b"".join(map(word, lists))),
-        "colour": data.add(b"".join(palettes(rom, level) for level in LEVELS)),
+        **names, "ganon": data.add(ganon(rom)), "sets": data.add(b"".join(map(word, lists))),
+        "colour": data.add(colours),
         "poses": data.add(bytes(frames)), "small": data.add(b"".join(map(data.pointer, small))),
         "magic": data.add(b"".join(map(data.pointer, magic)))})
     gb.write(BANK, CODE_AT, code)
     _classes(gb, data)
-    gb.write(BANK, PAGES["rooms"] << 8, _colours(rooms))
+    gb.write(BANK, PAGES["rooms"] << 8, notes)
     if data.at + len(data.out) > PLACES or len(data.places) > 512:
         raise ValueError("the NES pictures do not fit in their bank")
     gb.write(BANK, data.at, bytes(data.out))
@@ -616,14 +689,27 @@ def _classes(gb, data):
         gb.write(BANK, PAGES[name] << 8, out)
 
 
-def _colours(rooms):
-    """Keese are blue, red or black by the room they live in."""
-    out = bytearray([pictures.BLUE]) * 512
-    for group, room, monsters in rooms:
+def _colours(world, rooms):
+    """A byte for every room, and the sets of colours. In the byte is the number of the set,
+    times eight, plus the row of its Keese: they are blue, red or black by the room."""
+    rom, sets = world.rom, []
+    def note(level, last):
+        colours = palettes(rom, level, last)
+        if colours not in sets:
+            sets.append(colours)
+        return sets.index(colours) << 3 | pictures.BLUE
+    out = bytearray([note(0, fourth_row(rom, NO_ROCK))]) * 512
+    for room in range(0x80):
+        out[room] = note(0, row_outdoors(rom, world.overworld_room(room)))
+    for group, room, level, monsters in rooms:
+        at = (group & 1) << 8 | room
+        out[at] = note(level, row_of_room(rom, level, monsters))
         for kind, row in KEESE.items():
             if kind in monsters:
-                out[(group & 1) << 8 | room] = row
-    return bytes(out)
+                out[at] = out[at] & 0xF8 | row
+    if len(sets) > 32:
+        raise ValueError("too many sets of colours")
+    return bytes(out), b"".join(sets)
 
 
 def _bank_0(gb):
@@ -765,8 +851,25 @@ def _hooks(gb, labels):
     gb.write(0x3F, 0x4125, b"\xC3" + word(at["again"]), expect=b"\xFA\x1A\xCC")
     gb.write(0x3F, 0x4307, b"\xCD" + word(at["sheet"]), expect=b"\xCD\x70\x16")
     gb.write(0x3F, 0x445B, b"\xC3" + word(at["weapon"]), expect=b"\x21\x1A\xCC")
-
-
+    # At the end of a scroll nothing is loaded, but the colours can change
+    stub(0x3F, ROOM_STUB, """
+        push af
+        ld a,(look_is)
+        or a
+        jr z,done
+        push bc
+        push de
+        push hl
+        ld hl,row
+        ld e,ourbank
+        call $008A
+        pop hl
+        pop de
+        pop bc
+    done:
+        pop af
+        jp $4327""")
+    gb.write(0x3F, REFRESH, b"\xCD" + word(ROOM_STUB), expect=b"\xCD" + word(UNUSED))
     # The sprites that Seasons has everywhere lie over some of ours, so ours come once more
     stub(2, COMMON_STUB, """
         ld a,$83

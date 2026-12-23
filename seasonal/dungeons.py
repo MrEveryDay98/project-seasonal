@@ -265,8 +265,10 @@ def install(gb, world, ts, start):
 
 
 def monsters(world):
-    """(group, room, the NES numbers of its monsters) for every room of the levels."""
-    return [(*key, room["monsters"]) for key, room in Levels(world).rooms.items()]
+    """(group, room, level, the NES numbers of its monsters) for every room of the levels."""
+    levels = Levels(world)
+    return [(*key, level, levels.rooms[key]["monsters"] if key in levels.rooms else [])
+            for key, level in levels.level_of.items()]
 
 
 def _rooms(gb, levels):

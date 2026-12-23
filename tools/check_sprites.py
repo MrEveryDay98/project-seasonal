@@ -94,7 +94,7 @@ def overworld(w):
 
 
 def levels(w, world):
-    for group, room, _ in dungeons.monsters(world):
+    for group, room, _, _ in dungeons.monsters(world):
         w.warp(group, room)
 
 

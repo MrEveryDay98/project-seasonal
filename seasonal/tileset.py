@@ -78,6 +78,7 @@ DOORS, DOOR_COLLISION = (0xE8, 0xEA, 0xE9, 0xED, 0xE6, 0xE7, 0xEE, 0xEF), 0x0C
 # up in it. Gravestone: a Ghini comes out when Link pushes it.
 WATER_IDS, GRAVE_ID = (0xFD, 0xFA), 0xD5
 
+STAIRS = 0xE7                  # stairs in the ground, for secrets that open later
 FIRST_CAVE = 0x10              # NES cave numbers below this are the levels
 FALLS_FOOT = 0x0F              # the NES lets Link step in here; one hides a cave
 
@@ -131,6 +132,7 @@ class Tileset:
         for table, collision in zip(self.metatiles, self.collision):
             table[True, False, tuple(self.whole("main", DOORS[0]))] = DOORS[0]
             collision[DOORS[0]] = DOOR_COLLISION
+            table[True, False, tuple(self.whole("main", STAIRS))] = STAIRS
         self.layouts = [self._room(r) for r in range(0x80)]
         self._assign_slots()
 

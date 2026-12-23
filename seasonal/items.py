@@ -2,14 +2,19 @@
 
 `ITEMS` is the one table to use for anything that hands out, sells or asks for an
 item. The rest of this file installs what the table promises: pictures, names,
-pick-up lines and treasure objects.
+pick-up lines, treasure objects, and what each item does.
 
 A treasure object is spawned as interaction $60 with `treasure` and `subid`; ours
 lie still, are held up when touched and set the room's "item taken" flag ($20).
 Code that gives an item directly calls the game's giveTreasure with a = treasure
 and c = param. Whether Link has it: checkTreasureObtained with a = treasure.
+
+What happens out on the map (secrets, the raft, the ladder, the whirlwind) is in
+secrets.py.
 """
 from typing import NamedTuple
+
+from .asm import assemble
 
 
 class Item(NamedTuple):
@@ -19,6 +24,7 @@ class Item(NamedTuple):
     subid: int          # of our treasure object
     picture: int        # subid of interaction $60 that shows it
     grab: int           # held up in 1 one hand or 2 both hands; 0 not at all
+    line: str = ""      # what it is for, said when it is picked up
 
 
 SHIELD, BOMBS, SWORD, BOOMERANG, ROD, FLUTE = 0x01, 0x03, 0x05, 0x06, 0x07, 0x0E
@@ -27,42 +33,642 @@ HEARTS, HEART_CONTAINER, POTION, SMALL_KEY = 0x29, 0x2A, 0x2F, 0x30
 COMPASS, MAP, TRIFORCE_PIECE = 0x32, 0x33, 0x40
 # These belonged to Seasons' own quest. Each is one flag, saved with the file.
 MAGIC_KEY, BAIT, RAFT, BOOK, LADDER, LETTER = 0x44, 0x47, 0x4B, 0x4C, 0x4E, 0x54
-BLUE_RING, RED_RING, ARROWS, SILVER_ARROWS = 0x50, 0x51, 0x52, 0x4F
-SECOND_DOSE = 0x4D                  # a red potion leaves a blue one behind
+BLUE_RING, RED_RING, ARROWS, SILVER_ARROWS = 0x50, 0x51, 0x53, 0x4F
+SECOND_DOSE = 0x4D                  # comes with a red potion; using it leaves a blue one
 
-OURS = 0x20                         # subids from here on are ours for any treasure
+OURS = 0x20                         # our objects have this plus the NES number as subid
 
-ITEMS = {
-    0x00: Item("4 Bombs", BOMBS, 0x04, OURS, 0x05, 2),
-    0x01: Item("Wooden Sword", SWORD, 1, OURS, 0x10, 1),
-    0x02: Item("White Sword", SWORD, 2, OURS + 1, 0x11, 1),
-    0x03: Item("Magical Sword", SWORD, 3, OURS + 2, 0x12, 1),
-    0x04: Item("Bait", BAIT, 0, OURS, 0x75, 2),
-    0x05: Item("Recorder", FLUTE, 0x0B, OURS, 0x23, 2),
-    0x06: Item("Blue Candle", CANDLE, 1, OURS, 0x70, 2),
-    0x07: Item("Red Candle", CANDLE, 2, OURS + 1, 0x71, 2),
-    0x08: Item("Arrows", ARROWS, 0, OURS, 0x73, 2),
-    0x09: Item("Silver Arrows", SILVER_ARROWS, 0, OURS, 0x74, 2),
-    0x0A: Item("Bow", BOW, 1, OURS, 0x72, 2),
-    0x0B: Item("Magical Key", MAGIC_KEY, 0, OURS, 0x43, 2),
-    0x0C: Item("Raft", RAFT, 0, OURS, 0x76, 2),
-    0x0D: Item("Stepladder", LADDER, 0, OURS, 0x77, 2),
-    0x0F: Item("5 Rupees", RUPEES, 0x03, OURS, 0x29, 0),
-    0x10: Item("Magical Rod", ROD, 7, OURS, 0x1E, 1),
-    0x11: Item("Book of Magic", BOOK, 0, OURS, 0x78, 2),
-    0x12: Item("Blue Ring", BLUE_RING, 0, OURS, 0x79, 1),
-    0x13: Item("Red Ring", RED_RING, 0, OURS, 0x7A, 1),
-    0x14: Item("Power Bracelet", BRACELET, 0, OURS, 0x19, 2),
-    0x15: Item("Letter", LETTER, 0, OURS, 0x26, 2),
-    0x16: Item("Compass", COMPASS, 0, OURS, 0x41, 2),
-    0x17: Item("Map", MAP, 0, OURS, 0x40, 2),
-    0x18: Item("Rupee", RUPEES, 0x01, OURS + 1, 0x28, 0),
-    0x19: Item("Key", SMALL_KEY, 1, OURS, 0x42, 0),
-    0x1A: Item("Heart Container", HEART_CONTAINER, 0x04, OURS, 0x3B, 2),
-    0x1B: Item("Triforce Piece", TRIFORCE_PIECE, 0, OURS, 0x7B, 2),   # param: piece 0-7
-    0x1C: Item("Magical Shield", SHIELD, 2, OURS, 0x14, 2),
-    0x1D: Item("Boomerang", BOOMERANG, 1, OURS, 0x1C, 2),
-    0x1E: Item("Magical Boomerang", BOOMERANG, 2, OURS + 1, 0x1D, 2),
-    0x1F: Item("Blue Potion", POTION, 0, OURS, 0x6D, 2),
-    0x20: Item("Red Potion", POTION, 1, OURS + 1, 0x6C, 2),
+
+def _items():
+    def item(n, name, treasure, param, picture, grab, line=""):
+        out[n] = Item(name, treasure, param, OURS + n, picture, grab, line)
+    out = {}
+    item(0x00, "4 Bombs", BOMBS, 0x04, 0x05, 2)
+    item(0x01, "Wooden Sword", SWORD, 1, 0x10, 1)
+    item(0x02, "White Sword", SWORD, 2, 0x11, 1, "It is twice as sharp!")
+    item(0x03, "Magical Sword", SWORD, 3, 0x12, 1, "No blade is stronger!")
+    item(0x04, "Bait", BAIT, 0, 0x76, 2, "Someone hungry may want it.")
+    item(0x05, "Recorder", FLUTE, 0, 0x23, 2, "Its tune calls up the wind.")
+    item(0x06, "Blue Candle", CANDLE, 1, 0x48, 2, "It lights once on every screen.")
+    item(0x07, "Red Candle", CANDLE, 2, 0x49, 2, "It lights as often as you like.")
+    item(0x08, "Arrows", ARROWS, 0, 0x4B, 2, "Each shot costs a Rupee.")
+    item(0x09, "Silver Arrows", SILVER_ARROWS, 0, 0x4C, 2, "They pierce any evil!")
+    item(0x0A, "Bow", BOW, 1, 0x4A, 2, "It needs Arrows, and a Rupee a shot.")
+    item(0x0B, "Magical Key", MAGIC_KEY, 0, 0x46, 2, "It fits every lock!")
+    item(0x0C, "Raft", RAFT, 0, 0x4D, 2, "Set sail from a dock.")
+    item(0x0D, "Stepladder", LADDER, 0, 0x4E, 2, "It spans narrow water.")
+    item(0x0F, "5 Rupees", RUPEES, 0x03, 0x29, 0)
+    item(0x10, "Magical Rod", ROD, 0, 0x1E, 1, "Swing it to cast a beam.")
+    item(0x11, "Book of Magic", BOOK, 0, 0x70, 2, "It sets the Rod's beam on fire.")
+    item(0x12, "Blue Ring", BLUE_RING, 0, 0x4F, 1, "It halves the harm you take.")
+    item(0x13, "Red Ring", RED_RING, 0, 0x50, 1, "It takes away most harm!")
+    item(0x14, "Power Bracelet", BRACELET, 0, 0x19, 2, "Now you can push heavy rocks.")
+    item(0x15, "Letter", LETTER, 0, 0x26, 2, "Show it to the old woman.")
+    item(0x16, "Compass", COMPASS, 0, 0x41, 2)
+    item(0x17, "Map", MAP, 0, 0x40, 2)
+    item(0x18, "Rupee", RUPEES, 0x01, 0x28, 0)
+    item(0x19, "Key", SMALL_KEY, 1, 0x42, 0)
+    item(0x1A, "Heart Container", HEART_CONTAINER, 0x04, 0x3B, 2)
+    item(0x1B, "Triforce Piece", TRIFORCE_PIECE, 0, 0x51, 2)       # param: piece 0-7
+    item(0x1C, "Magical Shield", SHIELD, 2, 0x14, 2, "It stops magic, too.")
+    item(0x1D, "Boomerang", BOOMERANG, 1, 0x1C, 2)
+    item(0x1E, "Magical Boomerang", BOOMERANG, 2, 0x1D, 2)
+    item(0x1F, "Blue Potion", POTION, 0, 0x6D, 2, "It saves you once.")
+    item(0x20, "Red Potion", SECOND_DOSE, 0, 0x6C, 2, "It saves you twice.")
+    return out
+
+
+ITEMS = _items()
+
+# --- pictures -----------------------------------------------------------------
+
+# Our own drawings, in the manner of the game's 8x16 item icons. Outline, shade and
+# light are O, o and "-"; which colour number each is depends on the palette.
+DRAWINGS = {
+    "candle": """
+        ...O....
+        ..O-O...
+        ..O--O..
+        .O--O-O.
+        .O----O.
+        ..O--O..
+        ...OO...
+        ..OooO..
+        ..Oo-O..
+        ..Oo-O..
+        ..Oo-O..
+        ..Oo-O..
+        .OOOOOO.
+        O--oooOO
+        .O-ooO.O
+        ..OOOOO.""",
+    "bow": """
+        .OO.....
+        O--O....
+        .OO-OO..
+        .O.Oo-O.
+        .O..Oo-O
+        .O...OoO
+        .O...OoO
+        .O...OoO
+        .O...OoO
+        .O...OoO
+        .O..Oo-O
+        .O.Oo-O.
+        .OO-OO..
+        O--O....
+        .OO.....
+        ........""",
+    "arrow": """
+        ...O....
+        ..O-O...
+        ..O-O...
+        .O--oO..
+        .O--oO..
+        .OO-OO..
+        ..O-O...
+        ..O-O...
+        ..O-O...
+        ..O-O...
+        ..O-O...
+        .OO-OO..
+        O-O-OoO.
+        O-O-OoO.
+        O-OOOoO.
+        .O...O..""",
+    "arrow across": """
+        ................
+        ................
+        ................
+        ................
+        ................
+        .OOO........OO..
+        O---O......O-OO.
+        .OOO-OOOOOOO---O
+        ..O------------O
+        .OOOoOOOOOOOooO.
+        OoooO......OoO..
+        .OOO........O...
+        ................
+        ................
+        ................
+        ................""",
+    "raft": """
+        .OO..OOO..OOO...
+        O--OO---OO---OO.
+        O-oOO--oOO--oO-O
+        O-oOO--oOO--oOoO
+        OOOOOOOOOOOOOOOO
+        O--------------O
+        OoooooooooooooOO
+        OOOOOOOOOOOOOOOO
+        O-oOO--oOO--oOoO
+        O-oOO--oOO--oOoO
+        OOOOOOOOOOOOOOOO
+        O--------------O
+        OoooooooooooooOO
+        OOOOOOOOOOOOOOOO
+        O-oOO--oOO--oOoO
+        .OO..OOO..OOO.O.""",
+    "ladder": """
+        OOO..........OOO
+        O-OOOOOOOOOOOO-O
+        O-------------oO
+        O-OooooooooooO-O
+        O-OOOOOOOOOOOO-O
+        O-O..........O-O
+        O-OOOOOOOOOOOO-O
+        O-------------oO
+        O-OooooooooooO-O
+        O-OOOOOOOOOOOO-O
+        O-O..........O-O
+        O-OOOOOOOOOOOO-O
+        O-------------oO
+        O-OooooooooooO-O
+        O-OOOOOOOOOOOO-O
+        OOO..........OOO""",
+    "triforce": """
+        .......OO.......
+        ......O--O......
+        ......O-oO......
+        .....O---oO.....
+        .....O---oO.....
+        ....O-----oO....
+        ....O-----oO....
+        ...O-------oO...
+        ...O-------oO...
+        ..O---------oO..
+        ..O---------oO..
+        .O-----------oO.
+        .O-----------oO.
+        O--ooooooooooooO
+        OOOOOOOOOOOOOOOO
+        ................""",
 }
+# The third sheet of icons is nearly empty. These are the 8x16 slots we fill, first
+# the drawing, then its colour numbers for outline, shade and light.
+SHEET, ICONS = 0x61, {"candle": (3, 0x123), "bow": (4, 0x321), "arrow": (5, 0x321),
+                      "arrow across": (6, 0x321), "raft": (8, 0x321),
+                      "ladder": (10, 0x321), "triforce": (12, 0x321)}
+GREEN, BLUE, RED, ORANGE, STEEL, GOLD = range(6)            # the game's palettes
+ONE, TWO = 0, 3                     # animations: 8 or 16 pixels wide
+
+
+def drawing(name):
+    """8x16 tiles, left to right, as sprite graphics."""
+    rows = [r.strip() for r in DRAWINGS[name].strip().split("\n")]
+    colours = dict(zip("Oo-", (int(c) for c in f"{ICONS[name][1]:x}")), **{".": 0})
+    out = bytearray()
+    for x0 in range(0, len(rows[0]), 8):
+        for row in rows:
+            dots = [colours[c] for c in row[x0:x0 + 8]]
+            out += bytes(sum((d >> b & 1) << 7 - i for i, d in enumerate(dots)) for b in (0, 1))
+    return bytes(out)
+
+
+def _pictures(gb):
+    for name, (slot, _) in ICONS.items():
+        gb.write(0x1B, 0x7A20 + 32 * slot, drawing(name))
+
+    def look(n, sheet, tile, palette, width, free=True):
+        gb.write(0x3F, 0x66DC + 3 * n, bytes([sheet, tile, palette << 4 | width]),
+                 expect=b"\0\0\0" if free else None)
+
+    def ours(n, name, palette, width):
+        look(n, SHEET, 2 * ICONS[name][0], palette, width)
+    ours(0x48, "candle", BLUE, ONE)
+    ours(0x49, "candle", RED, ONE)
+    ours(0x4A, "bow", GOLD, ONE)
+    ours(0x4B, "arrow", GOLD, ONE)
+    ours(0x4C, "arrow", STEEL, ONE)
+    ours(0x4D, "raft", GOLD, TWO)
+    ours(0x4E, "ladder", GOLD, TWO)
+    look(0x4F, 0x5D, 0x08, BLUE, ONE)
+    look(0x50, 0x5D, 0x08, RED, ONE)
+    ours(0x51, "triforce", GOLD, TWO)
+    look(0x6C, 0x5D, 0x00, RED, TWO)
+    look(0x6D, 0x5D, 0x00, BLUE, TWO)
+
+
+# --- words --------------------------------------------------------------------
+
+TEXTS, TEXT_BASE = 0x71C00, 0x73382           # file offsets
+PICKED_UP, NAMES = 0x00, 0x09                 # text groups
+# Lines about things this game does not have. Their space and numbers are reused.
+UNUSED = {PICKED_UP: [*range(0x0A, 0x16), 0x17, 0x24, 0x25, *range(0x27, 0x35), *range(0x36, 0x45),
+                      *range(0x46, 0x4C), *range(0x4E, 0x5A), *range(0x66, 0x6D), 0x6E, 0x6F, 0x71],
+          NAMES: [*range(0x01, 0x15), 0x16, 0x17, 0x18, 0x1B, *range(0x1D, 0x20), 0x28, 0x29, 0x2A,
+                  0x2C, *range(0x2F, 0x32), *range(0x32, 0x3C), 0x3E, 0x3F, 0x42, *range(0x44, 0x51)]}
+
+
+class Words:
+    """Replaces lines of the game's text, in the space of others."""
+
+    def __init__(self, gb):
+        self.data, self.free = gb.data, dict(UNUSED)
+        starts = sorted({self._at(self._entry(g, i)) for g in range(0x2C - 4)
+                         for i in range((self._table(g + 1) - self._table(g)) // 2)})
+        after = dict(zip(starts, starts[1:]))
+        self.numbers = {g: list(n) for g, n in UNUSED.items()}
+        kept = {self._at(self._entry(g, i)) for g in UNUSED
+                for i in range((self._table(g + 1) - self._table(g)) // 2) if i not in UNUSED[g]}
+        self.space = []
+        for a in sorted({self._at(self._entry(g, i)) for g in UNUSED for i in UNUSED[g]} - kept):
+            if self.space and self.space[-1][1] == a:
+                self.space[-1][1] = after[a]
+            else:
+                self.space.append([a, after[a]])
+
+    def _word(self, o):
+        return int.from_bytes(self.data[o:o + 2], "little")
+
+    def _table(self, group):
+        return TEXTS + self._word(TEXTS + 2 * (group + 4))
+
+    def _entry(self, group, n):
+        return self._table(group) + 2 * n
+
+    def _at(self, entry):
+        return TEXT_BASE + self._word(entry)
+
+    def add(self, group, text, number=None):
+        data = text.encode("latin-1") + b"\0"
+        for room in self.space:
+            if room[1] - room[0] >= len(data):
+                break
+        else:
+            raise ValueError("no space for the items' words")
+        n = self.numbers[group].pop(0) if number is None else number
+        self.data[room[0]:room[0] + len(data)] = data
+        self.data[self._entry(group, n):self._entry(group, n) + 2] = \
+            (room[0] - TEXT_BASE).to_bytes(2, "little")
+        room[0] += len(data)
+        return n
+
+
+def wrap(words, first=""):
+    """Lines of at most 16 letters."""
+    rows = [first] if first else []
+    for w in words.split():
+        if rows and rows[-1] is not first and len(rows[-1]) + 1 + len(w) <= 16:
+            rows[-1] += " " + w
+        else:
+            rows.append(w)
+    return "\x01".join(rows)
+
+
+# Lines of the game that suit an item as they are.
+OWN_LINES = {0x01: 0x1C, 0x0F: 0x02, 0x16: 0x19, 0x17: 0x18, 0x18: 0x01, 0x19: 0x1A,
+             0x1A: 0x16, 0x1D: 0x22, 0x1E: 0x23}
+
+
+def _objects(gb, words):
+    """A treasure object for each item, reached through any treasure's subid $20 up."""
+    table = bytearray()
+    for n in range(max(ITEMS) + 1):
+        i = ITEMS.get(n)
+        if not i:
+            table += b"\0\0\xFF\0"
+            continue
+        text = OWN_LINES.get(n)
+        if text is None:
+            what = f"\x09\x01{i.name}\x09\x00!"
+            got = "You got " + ("" if i.name[0].isdigit() or i.name.endswith("s") else "the")
+            text = words.add(PICKED_UP, got.strip() + "\x01" + what +
+                             ("\x01" + wrap(i.line) if i.line else ""))
+        table += bytes([i.grab | 8, i.param, text, i.picture])
+    at = 0x7E00
+    code, _ = assemble(f"""
+        ld h,d                  ; from the loader: which treasure, and which object
+        ld l,$43
+        ld a,(hl)
+        sub {OURS}
+        jr c,theirs
+        pop bc
+        ld hl,table
+        call $01C3              ; multiplyABy4
+        add hl,bc
+        jp $4659                ; read the entry
+    theirs:
+        ld a,(de)
+        ld hl,$5129             ; treasureObjectData
+        ret
+    table:""", at)
+    gb.write_free(0x15, at, code + table)
+    # The first sword keeps the object it had, lying still now.
+    sword = gb.read(0x15, 0x5129 + 4 * SWORD, 3)
+    gb.write(0x15, int.from_bytes(sword[1:], "little"), b"\x09\x01\x1C\x10")
+    gb.write(0x15, 0x4645, b"\xCD" + at.to_bytes(2, "little"), expect=b"\x21\x29\x51")
+
+
+# --- what it does when given, and in the menu -----------------------------------
+
+GETITEM = 0x4C                       # sound
+SUBSCREEN = [                        # (treasure, row and column) in the second menu page
+    (MAGIC_KEY, 0x01), (BOOK, 0x04), (LETTER, 0x07), (BAIT, 0x0A), (POTION, 0x0D),
+    (SECOND_DOSE, 0x0D),
+    (RAFT, 0x31), (LADDER, 0x34), (ARROWS, 0x37), (SILVER_ARROWS, 0x37),
+    (BLUE_RING, 0x3A), (RED_RING, 0x3A),
+]
+
+
+def _menu(gb, words):
+    def behaviour(treasure, variable, mode, sound=GETITEM):
+        gb.write(0x3F, 0x6C2B + 3 * treasure, bytes([variable, mode, sound]))
+    behaviour(CANDLE, 0xAE, 8)       # the better of two candles, whichever comes first
+    behaviour(ROD, 0, 0)
+    behaviour(FLUTE, 0, 0)
+    for t in (MAGIC_KEY, BAIT, RAFT, BOOK, LADDER, LETTER, BLUE_RING, RED_RING, ARROWS,
+              SILVER_ARROWS, SECOND_DOSE, POTION):
+        behaviour(t, 0, 0)
+    # What else comes with an item: the red potion's first dose. Nothing is taken away.
+    gb.write(0x3F, 0x4540, bytes([SECOND_DOSE, POTION, 0]), expect=b"\x49\x58\x00")
+    gb.write(0x3F, 0x4544, b"\0")
+
+    def name(title, use, number=None):
+        return words.add(NAMES, title + "\x01" + wrap(use), number)
+
+    def show(at, left, palette, right=0, right_palette=0, text=0):
+        gb.write(0x3F, at, bytes([0, left, palette, right, right_palette, 0xFF, text]))
+
+    def flag(treasure, *what):
+        show(0x6DA1 + 7 * treasure, *what)
+
+    def icon(name, palette):
+        n = 0xA0 + ICONS[name][0]
+        return (n, palette, n + 1, palette) if len(drawing(name)) > 32 else (n, palette, 0, 0)
+    n = name("Candle", "It lights fires.")
+    gb.write(0x3F, 0x6D63, bytes([CANDLE, 0xAE, 1]), expect=b"\x19\xBE\x01")
+    gb.write(0x3F, 0x6D89, (0x7010 - 7).to_bytes(2, "little"), expect=b"\x10\x70")
+    show(0x7010, *icon("candle", BLUE), n)
+    show(0x7017, *icon("candle", RED), n)
+    show(0x7033, *icon("bow", GOLD), name("Bow", "One Rupee a shot."))
+    flag(ROD, 0x98, RED, 0, 0, name("Magical Rod", "It casts a beam."))
+    show(0x712F, 0x8B, 0, 0x8C, 0, name("Recorder", "Its tune calls up the wind."))
+    flag(MAGIC_KEY, 0x39, BLUE, 0, 0, name("Magical Key", "It fits all."))
+    flag(BOOK, 0xC0, 0, 0xC1, 0, name("Book of Magic", "Fire for the Rod."))
+    flag(LETTER, 0x26, ORANGE, 0x27, ORANGE, name("Letter", "For the old woman."))
+    flag(BAIT, 0xC9, BLUE, 0xCA, BLUE, name("Bait", "Fresh and tasty."))
+    flag(RAFT, *icon("raft", GOLD), name("Raft", "Sails from docks."))
+    flag(LADDER, *icon("ladder", GOLD), name("Stepladder", "Spans narrow water."))
+    flag(ARROWS, *icon("arrow", GOLD), name("Arrows", "For the Bow."))
+    flag(SILVER_ARROWS, *icon("arrow", STEEL), name("Silver Arrows", "They pierce evil."))
+    flag(BLUE_RING, 0x24, BLUE, 0, 0, name("Blue Ring", "Halves all harm."))
+    flag(RED_RING, 0x24, RED, 0, 0, name("Red Ring", "Quarters all harm."))
+    flag(POTION, 0x20, BLUE, 0x21, BLUE, name("Blue Potion", "Saves you once."))
+    flag(SECOND_DOSE, 0x20, RED, 0x21, RED, name("Red Potion", "Saves you twice."))
+    listing = b"".join(bytes([t, at, 1 + at_n]) for (t, at), at_n in
+                       zip(SUBSCREEN, _slots()))
+    gb.write(2, 0x5D70, (listing + b"\0").ljust(0x52, b"\0"), expect=b"\x54\x01\x00\x2E")
+
+
+def _slots():
+    """A number per place in the menu; things that share a place share its text."""
+    places = list(dict.fromkeys(at for _, at in SUBSCREEN))
+    return [places.index(at) for _, at in SUBSCREEN]
+
+
+# --- using them ---------------------------------------------------------------
+
+STATE = 0xC580                       # sixteen bytes that the game leaves alone
+CANDLE_USED = STATE + 2
+ARROW = 0x28                         # an item object that belonged to the animal friends
+ONE_RUPEE = 1                        # the game's code for the amount
+PARENTS = 0x7800                     # bank 06
+OBJECTS = 0x7900                     # bank 07
+
+PARENT_CODE = f"""
+candle:
+    ld e,$04
+    ld a,(de)
+    or a
+    jp nz,$4DC7                 ; parentItemGenericState1
+    ld a,($CC78)                ; not while swimming
+    or a
+    jp nz,$49E7                 ; clearParentItem
+    ld e,2                      ; how many flames may burn
+    ld a,($C6AE)
+    cp 2
+    jr nc,light
+    ld a,({CANDLE_USED})        ; the blue one works once on every screen
+    or a
+    jp nz,$49E7
+    dec e
+light:
+    push de
+    call $52E2                  ; parentItemLoadAnimationAndIncState
+    pop de
+    ld bc,${EMBERS:x}00
+    call $5335                  ; itemCreateChildWithID
+    jp c,$49E7
+    ld a,1
+    ld ({CANDLE_USED}),a
+    ret
+
+bow:
+    ld e,$04
+    ld a,(de)
+    or a
+    jp nz,$4DC7
+    ld a,($CC78)
+    or a
+    jp nz,$49E7
+    ld a,{SILVER_ARROWS}
+    call $1717                  ; checkTreasureObtained
+    jr c,armed
+    ld a,{ARROWS}
+    call $1717
+    jp nc,$49E7
+armed:
+    ld a,{ONE_RUPEE}
+    call $1739                  ; cpRupeeValue
+    or a
+    jp nz,$49E7
+    call $2AAB                  ; updateLinkDirectionFromAngle
+    call $52E2
+    ld e,1
+    ld bc,${ARROW:x}00
+    call $5335
+    jp c,$49E7
+    ld a,{ONE_RUPEE}
+    jp $1751                    ; removeRupeeValue
+
+harm:                           ; b = damage to Link, negative
+    ld a,{RED_RING}
+    call $1717
+    jr c,quarter
+    ld a,{BLUE_RING}
+    call $1717
+    ret nc
+    jr half
+quarter:
+    sra b
+half:
+    sra b
+    ld a,b
+    ld e,$25
+    ld (de),a
+    ret
+
+dose:                           ; a potion has just saved Link
+    ld a,{SECOND_DOSE}
+    call $1717
+    ld a,{SECOND_DOSE}
+    jp c,$1702                  ; loseTreasure
+    ld a,{POTION}
+    jp $1702
+"""
+
+OBJECT_CODE = f"""
+arrow:
+    ld e,$04
+    ld a,(de)
+    or a
+    jr nz,fly
+    ld hl,$5D11                 ; the sword beam's starting places
+    call $4A1E                  ; applyOffsetTableHL
+    call $497B                  ; itemLoadAttributesAndGraphics
+    call $23A5                  ; itemIncState
+    ld l,$10
+    ld (hl),$78                 ; speed 3
+    ld l,$08
+    ld a,(hl+)
+    ld c,a
+    swap a
+    rrca
+    ld (hl),a                   ; angle
+    ld a,{SILVER_ARROWS}
+    call $1717
+    jr nc,wooden
+    ld h,d
+    ld l,$1B
+    ld (hl),{8 | STEEL}
+    inc l
+    ld (hl),{8 | STEEL}
+    ld l,$28
+    ld (hl),$F8                 ; damage
+    ld l,$3A
+    ld (hl),$F8
+wooden:
+    ld a,c
+    call $49CA                  ; itemSetAnimation
+    call $1E1E                  ; objectSetVisible81
+    ld a,$51                    ; throw
+    jp $0C74
+fly:
+    call $49B0                  ; itemUpdateDamageToApply
+    jr nz,hit
+    call $1FDB                  ; objectApplySpeed
+    call $14B5                  ; objectCheckTileCollision_allowHoles
+    jr nc,open
+    call $4B7D                  ; itemCheckCanPassSolidTile
+    jr nz,hit
+open:
+    call $2142                  ; objectCheckWithinScreenBoundary
+    ret c
+    jp $2C29                    ; itemDelete
+hit:
+    ld bc,$0781                 ; a clink
+    call $24B1
+    jp $2C29
+
+rod:                            ; at the end of a swing: let go of a beam
+    call $2C40                  ; getFreeItemSlot
+    ret nz
+    inc (hl)
+    inc l
+    ld (hl),$27                 ; ITEM_SWORD_BEAM
+    ld l,$03
+    ld (hl),1                   ; from the rod
+    ld a,($D008)
+    ld l,$08
+    ld (hl),a
+    ld bc,$D00B
+    ld a,(bc)
+    ld l,$0B
+    ld (hl),a
+    ld bc,$D00D
+    ld a,(bc)
+    ld l,$0D
+    ld (hl),a
+    ret
+
+beam:                           ; the beam has hit something
+    ld e,$03
+    ld a,(de)
+    or a
+    jr z,clink
+    ld a,{BOOK}
+    call $1717
+    jr nc,clink
+    call $2C40
+    jr nz,clink
+    inc (hl)
+    inc l
+    ld (hl),{EMBERS}            ; it bursts into flames
+    inc l
+    ld (hl),1                   ; as a shot, so that it burns on touching a wall
+    ld e,$08
+    ld l,e
+    ld a,(de)
+    ld (hl+),a
+    inc e
+    ld a,(de)
+    ld (hl),a
+    jp $21FD                    ; objectCopyPosition
+clink:
+    ld bc,$0781
+    jp $24B1
+"""
+
+
+def _using(gb):
+    def word(a):
+        return a.to_bytes(2, "little")
+    code, at = assemble(PARENT_CODE, PARENTS)
+    gb.write_free(6, PARENTS, code)
+    table = 0x49A7
+    if gb.read(6, table + 2 * CANDLE, 2) != word(0x4D6D):
+        raise ValueError("unexpected item table")
+    gb.write(6, table + 2 * CANDLE, word(at["candle"]))
+    gb.write(6, table + 2 * BOW, word(at["bow"]), expect=word(0x4D25))
+    # Seasons' many rings make way for two.
+    gb.write(6, 0x464C, assemble(f"ld b,a\n jp {at['harm']}", 0)[0], expect=b"\x47\x21\x8D\x46")
+    gb.write(6, 0x46E8, b"\xCD" + word(at["dose"]) + b"\0\0", expect=b"\x3E\x2F\xCD\x02\x17")
+
+    code, at = assemble(OBJECT_CODE, OBJECTS)
+    gb.write_free(7, OBJECTS, code)
+    if gb.read(7, 0x48AA + 2 * 0x27, 2) != word(0x5CE5):
+        raise ValueError("unexpected object table")
+    gb.write(7, 0x48AA + 2 * ARROW, word(at["arrow"]))
+    gb.write(7, 0x5B78, b"\xC3" + word(at["rod"]), expect=b"\xFE\x08\xC0\xCD\xC6\x3A")
+    gb.write(7, 0x5B75, b"\0\0\0", expect=b"\xFA\xB6\xCC")
+    gb.write(7, 0x5D45, b"\xCD" + word(at["beam"]) + b"\0\0\0", expect=b"\x01\x81\x07\xCD\xB1\x24")
+    gb.write(7, 0x6351 + 4 * ARROW, b"\x99\x22\xFC\x00", expect=b"\x99\xAA\xFC\x00")
+
+    # An arrow looks like the drawings: up, right, down, left.
+    slot = 2 * ICONS["arrow"][0]
+    gb.write(0x3F, 0x63A3 + 3 * ARROW, bytes([SHEET, slot, 8 | GOLD]), expect=b"\0\0\0")
+    pictures = 0x7F00                                   # bank 12, sprites as y, x, tile, flags
+    up, across = (8, 4, 0), (8, 0, 2, 8, 8, 4)
+    frames = [bytes([1, *up, 0]), bytes([2, *across[:3], 0, *across[3:], 0]),
+              bytes([1, *up, 0x40]), bytes([2, 8, 0, 4, 0x20, 8, 8, 2, 0x20])]
+    gb.write_free(0x12, pictures, b"".join(frames))
+    lists = 0x7FC0                                      # bank 07
+    animations, sprites, data, p = b"", b"", b"", pictures
+    for n, f in enumerate(frames):
+        animations += word(lists + 16 + 5 * n)
+        sprites += word(p & 0x3FFF)
+        data += bytes([0x7F, 2 * n, 0, 0xFF, 0xFC])
+        p += len(f)
+    gb.write_free(7, lists, animations + sprites + data)
+    gb.write(7, 0x6401 + 2 * ARROW, word(lists))
+    gb.write(7, 0x6461 + 2 * ARROW, word(lists + 8))
+
+
+def install(gb):
+    words = Words(gb)
+    _pictures(gb)
+    _objects(gb, words)
+    _menu(gb, words)
+    _using(gb)

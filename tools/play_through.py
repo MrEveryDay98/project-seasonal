@@ -531,7 +531,7 @@ class Hero(Arena):
                      BY_SILVER: (BOW_ITEM, SILVER)}.get(WAY.get(n), ()):
             self.need(f"{name}: {ITEMS[need].name} for {kind.name}", self.has(need))
         ids = {kind.id} | {0x76: {0x77}}.get(kind.id, set())
-        self.shots, k = [], self.here
+        self.shots = []
         left = int("block" in self.levels.places[self.here])
         there = self.m[ENEMIES]
         for _ in range(4):

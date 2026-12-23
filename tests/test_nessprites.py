@@ -1,5 +1,5 @@
 """The NES look's pictures and tiles, without any ROM."""
-from seasonal import nespictures as pictures, nessprites
+from seasonal import caves, nespictures as pictures, nessprites
 from seasonal.asm import assemble
 
 
@@ -35,6 +35,11 @@ def test_no_picture_is_wider_than_a_line_of_sprites_allows():
     for p in everything():
         for y in {s.y for s in p.sprites}:
             assert sum(s.y <= y < s.y + 16 for s in p.sprites) <= 10
+
+
+def test_everyone_in_a_cave_has_a_picture():
+    for who in (caves.OLD_MAN, *caves.PEOPLE.values()):
+        assert all(p.sprites for p in flat(pictures.INTERACTIONS[who]))
 
 
 def test_mirroring_twice_changes_nothing():

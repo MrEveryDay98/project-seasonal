@@ -425,6 +425,7 @@ INTERACTIONS = {
     0x15: Subids({0: [both(0x6C, LINK)], 1: [both(0x76, LINK)],
                   None: [pair(0x94, mode=CYCLE), pair(0x94, X, mode=CYCLE)]}),
     0x17: [KEY],
+    0x43: [OLD_WOMAN] * 8,      # who sells medicine
     0x46: [MERCHANT] * 8,
     0x47: KEEP,
     0x60: Subids({**{n: [p] * 6 for n, p in TREASURES.items()}, None: [NOTHING]}),

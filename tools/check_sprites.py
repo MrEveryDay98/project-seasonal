@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Checks that with look=nes nothing on the screen is made of any but the NES's sprites:
-    python3 tools/check_sprites.py NES ROM [overworld|levels|items]
+    python3 tools/check_sprites.py NES ROM [overworld|levels|caves|items]
 
-It visits every room of the overworld and of the levels, uses every item, and compares each
+It visits every room of the overworld, the levels and the caves, uses every item, and compares each
 sprite the screen shows with the NES's own table as it is in the user's ROM. It compares the
 palettes with those the room has on the NES, and the one each sprite uses with those its tile
 may have. That those are the NES's own is for check_colours.py to say. It also lists
@@ -17,7 +17,7 @@ sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)),
                 os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
 from check_colours import hardware, plain                       # noqa: E402
 from playtest import Game                                       # noqa: E402
-from seasonal import dungeons, nespictures as pictures, nessprites, options  # noqa: E402
+from seasonal import caves, dungeons, nespictures as pictures, nessprites, options  # noqa: E402
 from seasonal.items import BOMBS, BOOMERANG, ITEMS, OURS, ROD, SWORD, BOW, CANDLE, FLUTE, BAIT  # noqa: E402
 from seasonal.nesrom import NesRom                              # noqa: E402
 from seasonal.world import World                                # noqa: E402
@@ -141,6 +141,15 @@ def levels(w, world):
         w.warp(group, room)
 
 
+def visits(w):
+    """Every cave: without the letter for the medicine, and with it."""
+    letter = ITEMS[caves.LETTER_ITEM].treasure
+    for _ in range(2):
+        for room in range(0x80):
+            w.warp(5, room, 0x90)
+        w.m[0xC692 + letter // 8] |= 1 << letter % 8
+
+
 def items(w):
     """Every item lying there, held up, and used in four directions; Link hurt and dying."""
     g, m = w.g, w.m
@@ -190,7 +199,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("nes")
     p.add_argument("rom")
-    p.add_argument("what", nargs="?", choices=("overworld", "levels", "items"))
+    p.add_argument("what", nargs="?", choices=("overworld", "levels", "caves", "items"))
     a = p.parse_args()
     nes = NesRom.load(a.nes)
     w = Watch(nes, a.rom)
@@ -198,6 +207,8 @@ def main():
         overworld(w)
     if a.what in (None, "levels"):
         levels(w, World(nes))
+    if a.what in (None, "caves"):
+        visits(w)
     if a.what in (None, "items"):
         items(w)
     print(f"{w.seen} sprites seen; {w.crowded} frames with more than ten in a line")
@@ -208,7 +219,7 @@ def main():
             print(f"  {n:5} times {text}, first in {where}")
     if not w.untouched:
         print("with the other look, objects are not drawn by the engine's own way")
-    return bool(w.wrong or w.miscoloured or not w.untouched)
+    return bool(w.wrong or w.miscoloured or w.unknown or not w.untouched)
 
 
 if __name__ == "__main__":

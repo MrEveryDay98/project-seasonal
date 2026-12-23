@@ -7,7 +7,7 @@ twice, which puts the doors in the middle of the room, and one row on each side 
 the middle.
 """
 from . import foes, items
-from .art import decompress
+from .art import decompress, tileset_collisions, tileset_layout
 from .asm import assemble
 from .caves import entrances, game_text, write_layouts
 from .items import ITEMS
@@ -40,6 +40,7 @@ WALL, OUTER = 0xB0, (0xB8, 0xB9, 0xBA, 0xBB)
 FLOOR, BLOCK, STATUE = 0xA0, 0x1D, 0x26
 # What only the stepladder crosses: red squares on the NES in Levels 5, 6 and 9.
 WATER, LAVA = (0xFD,), (0x61, 0x62, 0x63, 0x64, 0x65)
+OWN_TILES = 0x46, 0x7600                  # Level 1's metatiles: see build._tileset
 LAVA_LOOK = 0x41                          # the tileset whose lava is red
 MOAT = {1: WATER, 2: WATER, 3: WATER, 4: WATER, 5: LAVA, 6: LAVA, 7: WATER, 8: WATER, 9: LAVA}
 STAIRS, HIDDEN_STAIRS, PUSH_BLOCK, FIRE, TORCH = 0x45, 0x43, 0x1C, 0x09, 0x08
@@ -264,6 +265,11 @@ def _rooms(gb, levels):
     looks = {n: gb.read(4, 0x4C84 + 8 * i, 8) for n, i in LOOKS.items()}
     cellar = gb.read(4, 0x4C84 + 8 * CELLAR_LOOKS[0], 8)
     _moats(gb, looks)
+    # Link's walking test lets him step into water and lava, and drown. Now they stop
+    # him; what flies, and his shots, use the old test and pass as ever.
+    code, _ = assemble(WADING, WADING_AT)
+    gb.write_free(0, WADING_AT, code)
+    gb.write(5, 0x5D9D, b"\xCD" + ptr(WADING_AT), expect=b"\xCD" + ptr(0x14BF))
     for level, look in looks.items():
         layouts = bytes([LAYOUT_GROUPS[group_of(level)]])
         gb.write(4, 0x4C84 + 8 * (TILESETS + level),
@@ -286,16 +292,46 @@ def _rooms(gb, levels):
                 levels.rooms[key], r & 0x7F == levels.world.levels[level][0x30])]))
 
 
+WADING_AT = 0x3EC8
+WADING = """                        ; bc = y,x; carry if Link cannot be there
+    ld a,b
+    and $F0
+    ld l,a
+    ld a,c
+    swap a
+    and $0F
+    or l
+    ld l,a
+    ld h,$CE                    ; wRoomCollisions
+    ld a,(hl)
+    cp $10                      ; water, lava, pits
+    scf
+    ret z
+    jp $14CD                    ; checkGivenCollision_allowHoles
+"""
+
+
 def _moats(gb, looks):
-    """Make the lava red. Its colours are in the last palette of
-    most tilesets, together with plants that our rooms do not have."""
+    """Give the ditches their colours. Those of lava are in the last palette of most
+    tilesets, together with plants that our rooms do not have. The water of Level 1's
+    tileset shares the purplish blue of its walls, so it gets that palette for itself."""
     def last_palette(look):
         header = int.from_bytes(gb.read(1, 0x6290 + 2 * look[4], 2), "little")
         return int.from_bytes(gb.read(1, header + 1, 2), "little") + 5 * 8      # of 2-7
-    red = gb.read(0x16, last_palette(gb.read(4, 0x4C84 + 8 * LAVA_LOOK, 8)), 8)
+
+    def colours(entry):
+        return gb.read(0x16, last_palette(gb.read(4, 0x4C84 + 8 * entry, 8)), 8)
+    red, blue = colours(LAVA_LOOK), colours(LOOKS[4])
     for level, look in looks.items():
         if MOAT[level] is LAVA:
             gb.write(0x16, last_palette(look), red)
+    look = looks[1]
+    gb.write(0x16, last_palette(look), blue)
+    table = b"".join(t + (bytes(a & 0xF8 | 7 for a in c) if i in WATER else c)
+                     for i, (t, c) in enumerate(tileset_layout(gb, look[5])))
+    slot, at = OWN_TILES
+    gb.write(0x42, at, table + tileset_collisions(gb, look[5]))
+    looks[1] = look[:5] + bytes([slot]) + look[6:]
 
 
 def _properties(room, goal):

@@ -3,7 +3,8 @@
     python tools/check_dungeons.py nes.nes build/seasonal.gbc [pictures.png] [--level N]
 
 Enters every room, compares its walls, doors and floor with the NES room, walks
-through every open door, takes every item and uses every staircase; then plays
+through every open door, takes every item, pushes every loose block, uses every
+staircase, crosses water and lava with the ladder, and goes in and out of every level; then plays
 Level 1 from its door on the overworld to its piece of the Triforce. Monsters are
 removed instead of fought. Runs on all processors. Exits non-zero if a check fails.
 """
@@ -13,10 +14,11 @@ import sys
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
 from playtest import COLLISION, HEALTH, ITEM_B, TEXT_ACTIVE, Game  # noqa: E402
-from seasonal.dungeons import (BLOCK_DOOR, BLOCK_STAIRS, CELLAR_ITEM_AT, DOOR_AT, LADDERS, NOTHING, SIDES, STEP, TRIFORCE,  # noqa: E402
-                               Levels, fit, person)
-from seasonal.items import ITEMS  # noqa: E402
+from seasonal.dungeons import (BLOCK_DOOR, BLOCK_STAIRS, CELLAR_ITEM_AT, DOOR_AT, LADDERS,  # noqa: E402
+                               MOAT, NOTHING, SIDES, STEP, TRIFORCE, Levels, fit, person)
+from seasonal.items import ITEMS, LADDER  # noqa: E402
 from seasonal.nesrom import NesRom  # noqa: E402
+from seasonal.tileset import DOORS  # noqa: E402
 from seasonal.world import World  # noqa: E402
 
 BUTTON = dict(N="up", E="right", S="down", W="left")
@@ -152,6 +154,7 @@ def check_room(g, key):
         g.check(f"{name}: item {room['item']:02x}", g.take_item(key) or g.take_item(key))
     if "block" in levels.places[key]:
         check_block(g, key, name)
+    check_ditch(g, key, name)
     for side in SIDES:
         if levels.doors_of(key)[side] != "open" or start and side == "S":
             continue
@@ -165,6 +168,54 @@ def check_room(g, key):
                 break
         g.check(f"{name}: walk {side}", there)
         g.close_text()
+
+
+def check_ditch(g, key, name):
+    """Nobody walks into the water or lava; the ladder spans one square of it."""
+    grid, m = g.levels.layouts[key], g.gb.memory
+    ditch = set(MOAT[g.levels.level_of[key]])
+    spans = [(x, y, dx, dy) for dx, dy in ((0, -1), (-1, 0)) for y in range(2, 9) for x in range(2, 13)
+             if grid[y * 16 + x] in ditch and grid[(y + dy) * 16 + x + dx] == grid[(y - dy) * 16 + x - dx] == 0xA0]
+    if not spans:
+        return
+    x, y, dx, dy = spans[0]
+    for ladder in (False, True):
+        g.enter(*key)
+        at = 0xC692 + LADDER // 8
+        m[at] = m[at] & ~(1 << LADDER % 8) | ladder << LADDER % 8
+        g.clear(60)                    # and let what they shot fly by
+        g.heal()
+        g.place((y - dy) * 16 + 8, (x - dx) * 16 + 8)
+        g.press("up" if dy else "left", hold=45, wait=30)
+        moved = abs((y - dy) * 16 + 8 - g.state[2]) + abs((x - dx) * 16 + 8 - g.state[3])
+        g.check(f"{name}: the ditch at {x},{y} {'with' if ladder else 'without'} the ladder",
+                moved >= 28 if ladder else moved < 12)
+        g.check(f"{name}: no harm from the ditch", m[HEALTH] == m[HEALTH + 1])
+    m[at] &= ~(1 << LADDER % 8)
+
+
+def check_door(g, level):
+    """In from the overworld and out again. A hidden way in is opened by hand."""
+    m = g.gb.memory
+    screen, (x, y), _ = g.levels.doors[level]
+    group, start = g.levels.start[level]
+    g.warp(screen)
+    g.clear(5)
+    if m[0xCF00 + y * 16 + x] not in DOORS:
+        m[0xCF00 + y * 16 + x], m[COLLISION + y * 16 + x] = DOORS[0], 0
+        g.place(y * 16 + 8, x * 16 + 8)
+        g.gb.tick(190, True)
+    else:
+        g.place(y * 16 + 0x18, x * 16 + 8)
+        g.press("up", hold=40, wait=150)
+    if not g.check(f"Level {level}: its door leads in", g.state[:2] == (group, start)):
+        return
+    g.check(f"Level {level}: its name is shown", m[TEXT_ACTIVE])
+    g.close_text()
+    g.check(f"Level {level}: death returns here", tuple(m[0xC62B:0xC62D]) == (group, start))
+    g.place(0x90, 0x78)
+    g.press("down", hold=60, wait=150)
+    g.check(f"Level {level}: the way out", g.state[:2] == (4, screen))
 
 
 def check_block(g, key, name):
@@ -228,6 +279,9 @@ def check_rooms(args):
     levels = Levels(World(NesRom.load(nes)))
     keys = [k for k in (*levels.rooms, *levels.cellars) if level in (None, levels.level_of[k])]
     g = Dungeon(rom, levels)
+    for n in range(1, 10)[part::PARTS]:
+        if level in (None, n):
+            check_door(g, n)
     for key in keys[part::PARTS]:
         g.heal()
         (check_cellar if key in levels.cellars else check_room)(g, key)

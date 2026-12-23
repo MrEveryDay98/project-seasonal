@@ -5,8 +5,12 @@ room Seasons gives to the sheets of its objects. Which 256 depends on the level.
 this look no sheet is loaded and no object has a tile of its own any more; a picture names
 the NES's tiles itself (nespictures.py). Nothing but looks is touched: every object keeps
 its code, its timing and its size, and all that is asked here is which picture a frame of
-its animation stands for. Such a picture is told from Seasons' by the two upper bits of its
-address, which are both set only for ours.
+its animation stands for.
+
+The game draws dozens of objects in a frame and has no time to spare, so with its own look
+the drawing has to go on exactly as before. That is why our pictures look like empty ones to
+it: each has an address of its own in a row of zeros in bank $15 (`EMPTY`). Only what the
+game does with a picture of no sprites is changed: there we look up what it stands for.
 
 No memory is used but what the engine has for the same purpose anyway.
 """
@@ -17,6 +21,7 @@ from .sprites import from_nes
 BANK, TILE_BANK = 0x44, 0x45
 PAGES = {"interactions": 0x40, "enemies": 0x42, "parts": 0x43, "items": 0x44, "rooms": 0x45}
 CODE_AT = 0x4700                           # after those tables; and then the pictures
+PLACES = 0x7C00                            # where each of them is
 STEP = 0x200                               # as much as the engine copies in a frame
 LEVELS = range(10)                         # 0 is the overworld and its caves
 DUNGEON, ROOM, FRAME = 0xCC55, 0xCC4C, 0xCC00
@@ -25,7 +30,8 @@ DUNGEON, ROOM, FRAME = 0xCC55, 0xCC4C, 0xCC00
 # the engine's table of pictures, the bank that is in)
 LOOKUPS = {"interactions": (0, 0x25CB, 0x54F5, 0x14), "enemies": (0, 0x2772, 0x6EF7, 0x0C),
            "parts": (0, 0x28CF, 0x7237, 0x15), "items": (7, 0x49CA, 0x6461, 7)}
-ASK, DRAW, DYE, FLAT = 0x0020, 0x3EDD, 0x3F64, 0x00E8         # free places in bank 0
+ASK, DRAW, SHADOW, DYE, GRASS = 0x0020, 0x3EDD, 0x3EF1, 0x3F64, 0x00E8     # free in bank 0
+EMPTY = 0x15, 0x7B00                       # as many zeros as we have pictures, at most 512
 LINK_STUB, LOAD_STUB, COMMON_STUB = 0x78B6, 0x714B, 0x75BB     # in banks 6, $3F and 2
 
 
@@ -117,7 +123,7 @@ class Data:
     """Collects bytes in our bank, everything only once."""
 
     def __init__(self, at):
-        self.at, self.out, self.known = at, bytearray(), {}
+        self.at, self.out, self.known, self.places = at, bytearray(), {}, []
 
     def add(self, data):
         if data not in self.known:
@@ -137,7 +143,12 @@ class Data:
         return self.add(out)
 
     def pointer(self, p):
-        return word(self.picture(p) | 0xC000)
+        """What an object gets as the address of its picture: one of the zeros. The upper two
+        bits say bank $15."""
+        at = self.picture(p)
+        if at not in self.places:
+            self.places.append(at)
+        return word(EMPTY[1] + self.places.index(at) | 0xC000)
 
     def frames(self, what):
         if what == pictures.KEEP:
@@ -257,9 +268,18 @@ arm:
     ld (de),a
     ret
 
-; ---- draw: hl = the picture, on the stack the object's place in the list of them all
+; ---- draw: hl = one after the zero, on the stack the object's place in the list of them all
 draw:
-    res 7,h
+    dec hl
+    ld a,h
+    sub emptypage
+    cp 2
+    jp nc,end               ; really empty
+    ld h,a
+    add hl,hl
+    ld bc,places
+    add hl,bc
+    call follow
     pop de
     push de
     ld a,(de)
@@ -545,7 +565,7 @@ def install(gb, world, rooms=()):
     places = _tiles(gb, rom)
     # The code comes first, so that it does not move; what it refers to is found on a second go
     names = {**PAGES, "shield": 0xC6A9, "frame": FRAME, "room": ROOM, "dungeon": DUNGEON,
-             "tilebank": TILE_BANK, **_bank_0(gb)}
+             "tilebank": TILE_BANK, "emptypage": EMPTY[1] >> 8, "places": PLACES, **_bank_0(gb)}
     unknown = dict.fromkeys(("poses", "small", "magic", "ganon", "colour", "sets"), 0)
     data = Data(CODE_AT + len(assemble(CODE, CODE_AT, {**names, **unknown})[0]))
     frames, small, magic = pictures.link()
@@ -559,9 +579,11 @@ def install(gb, world, rooms=()):
     gb.write(BANK, CODE_AT, code)
     _classes(gb, data)
     gb.write(BANK, PAGES["rooms"] << 8, _colours(rooms))
-    if data.at + len(data.out) > 0x8000:
+    if data.at + len(data.out) > PLACES or len(data.places) > 512:
         raise ValueError("the NES pictures do not fit in their bank")
     gb.write(BANK, data.at, bytes(data.out))
+    gb.write(BANK, PLACES, b"".join(map(word, data.places)))
+    gb.write_free(*EMPTY, bytes(len(data.places)))
     _hooks(gb, labels)
 
 
@@ -641,21 +663,21 @@ def _hooks(gb, labels):
     for bank, site, table, _ in LOOKUPS.values():
         old = b"\x1A\x21" + word(table) + b"\xDF\x2A\x66\x6F\x09"
         at = site + gb.read(bank, site, 0x60).index(old)
-        gb.write(bank, at, b"\x21" + word(table) + call(ASK, 6))
+        gb.write(bank, at, b"\x21" + word(table) + bytes([0xC7 | ASK, 0x18, 3, 0, 0, 0]))   # rst, jr
     stub(0, DRAW, """
-        ld a,h
-        cp $C0
-        jr nc,ours
-        and $C0
-        rlca
-        rlca
-        add a,$12
+        ld a,(look_is)
+        or a
+        jr nz,nes
+        pop hl                  ; as it was
+        ld (hl),0
         ret
-    ours:
-        pop af
+    nes:
         OURS
         jp draw""")
-    gb.write(0, 0x0E4D, call(DRAW, 7), expect=bytes.fromhex("7CE6C00707C612"))
+    # Two ends of the loop over an object's sprites are made one. That leaves room for a jump
+    # to us, for pictures of no sprites
+    gb.write(0, 0x0E9C, b"\x23\x23\x23\x18\xF1\xC3" + word(DRAW), expect=bytes.fromhex("2323230D20CD18F1"))
+    gb.write(0, 0x0E5F, b"\x28\x40", expect=b"\x28\x37")
     at = stub(0, DYE, """
         push af
         ld a,(look_is)
@@ -673,14 +695,29 @@ def _hooks(gb, labels):
     assert at["dyeusual_"] == labels["dyeusual"]
     gb.write(0, 0x0545, call(DYE, 7), expect=bytes.fromhex("3E16E097EA2222"))
     # No shadows, no grass around the feet
-    stub(0, FLAT, """
+    stub(0, SHADOW, """
         ld a,(look_is)
         or a
         ret nz
-        ld a,($CC50)
-        and $20
+        ld a,($CC00)
+        xor h
+        rrca
         ret""")
-    gb.write(0, 0x0ED2, call(FLAT, 5), expect=bytes.fromhex("FA50CCE620"))
+    gb.write(0, 0x0EE0, call(SHADOW, 3) + b"\xD0\0\0", expect=bytes.fromhex("FA00CCAC0FD0"))
+    stub(0, GRASS, """
+        cp $FD
+        ret nc                  ; no carry: nothing
+        ld b,a
+        ld a,(look_is)
+        or a
+        ret nz
+        ld a,b
+        cp $FA
+        sbc a,a
+        scf                     ; carry: something, and grass if not zero
+        ret""")
+    at = 0x0E28 + gb.read(0, 0x0E28, 0x158).index(bytes.fromhex("FEFD3022FEFA3809"))
+    gb.write(0, at, call(GRASS, 3) + b"\x30\x21\x20\x0A\0")
     # Link's pictures are copied to video memory one by one; there is nothing to copy now
     stub(6, LINK_STUB, """
         ld c,a

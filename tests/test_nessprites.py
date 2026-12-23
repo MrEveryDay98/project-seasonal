@@ -60,7 +60,8 @@ def test_the_straight_swords_are_not_slanted():
 def test_same_data_is_kept_once():
     data = nessprites.Data(0x5000)
     a = data.picture(pictures.pair(0xB4))
-    assert data.picture(pictures.pair(0xB4)) == a and data.pointer(pictures.pair(0xB4))[1] >= 0xC0
+    assert data.picture(pictures.pair(0xB4)) == a
+    assert data.pointer(pictures.pair(0xB4)) == data.pointer(pictures.pair(0xB4)) == bytes([0, 0xFB])
     assert data.picture(pictures.pair(0xB8)) == a + 9
 
 

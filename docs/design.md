@@ -395,23 +395,28 @@ the other bank: the small heart, and the sword and the rod at a slant, turned fr
 upright ones when the ROM is built.
 
 `nespictures.py` says which NES tiles stand for which frame of which object. Only pictures are
-exchanged: the objects keep their code, timing and hit boxes. Our pictures are told from the
-game's by the two upper bits of their address. They name palettes by their NES rows; the
-eight palettes are the level's four rows, Link's with the blue and the red ring, and Ganon's
-two in level 9 (elsewhere the pushed block's). An object the table does not know is left out.
+exchanged: the objects keep their code, timing and hit boxes. They name palettes by their NES
+rows; the eight palettes are the level's four rows, Link's with the blue and the red ring, and
+Ganon's two in level 9 (elsewhere the pushed block's). An object the table does not know is
+left out.
+
+Crowded rooms leave no time for a test at every object, or the game with its own look gets
+slower. So our pictures have addresses in a row of zeros in bank $15, which to the game are
+pictures of no sprites. Only the way out for those was changed. To make room for the jump, two
+equal ends of the drawing loop became one.
 
 The hooks, all of which ask `options.LOOK` first and else do what was there:
 
 | Where | What |
 |---|---|
-| 00:25CB, 00:2772, 00:28CF, 07:49CA (through 00:0020) | which picture a frame has |
-| 00:0E4D (through 00:3EDD) | drawing |
-| 00:0545 (through 00:3F64) | palettes |
-| 00:0ED2 (through 00:00E8) | no shadows and no grass around the feet |
-| 06:450C (through 06:78B6) | Link's pose |
+| 00:25CB, 00:2772, 00:28CF, 07:49CA (`rst $20`) | which picture a frame has |
+| 00:0E5F, 00:0E9C (00:3EDD) | drawing |
+| 00:0545 (00:3F64) | palettes |
+| 00:0EE0 (00:3EF1), 00:0F28 (00:00E8) | no shadows and no grass around the feet |
+| 06:450C (06:78B6) | Link's pose |
 | 3F:4125, 3F:4307, 3F:445B (3F:714B), 02:512F (02:75BB) | tiles |
 
-Code and pictures are in bank $44, tiles in $45. No memory is used. The straight swords for a
+Code and pictures are in bank $44, tiles in $45, the zeros at $15:7B00. No memory is used. The straight swords for a
 stab are frames 0, 2, 4 and 6 of item 05: up, right, down, left.
 `tools/check_sprites.py` compares every sprite on the screen with the table in the ROM.
 

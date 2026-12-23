@@ -41,11 +41,12 @@ STAIRS, HIDDEN_STAIRS, PUSH_BLOCK, FIRE, TORCH = 0x45, 0x43, 0x1C, 0x09, 0x08
 CRACKED, LOCKED, SHUTTER, WALL_TORCH = 0x30, 0x70, 0x78, 0xBC
 SQUARES = {0x24: FLOOR, 0x68: FLOOR, 0x74: FLOOR, 0x70: STAIRS, 0x94: STATUE, 0xB4: STATUE,
            0xB0: BLOCK, 0xF4: WATER}
+SPITTING = {0x23, 0x24}           # floors whose statues shoot at Link
 OPEN = {0x24, 0x68, 0x74}
 LOCKS = {"key", "key 2"}
 
 CLEAR, BLOCK_DOOR, BLOCK_STAIRS = {1, 2, 3, 7}, 4, 5          # NES secret triggers
-WALLMASTER, BOSSES = 0x27, set(range(0x31, 0x49))      # NES monster numbers
+WALLMASTER = 0x27                 # NES monster number
 
 # Interaction ids. The keeper replaces the scripts of the original dungeons.
 DUNGEON_STUFF, PUSH_TRIGGER, DOOR, KEEPER, TREASURE = 0x12, 0x13, 0x1E, 0x20, 0x60
@@ -223,6 +224,10 @@ class Levels:
         x, y = place(at["xs"], at["ys"], min(max(x, 0), 11), min(max(y, 0), 6))
         if x in (6, 8) and self.layouts[key][y * 16 + 7] == FLOOR:
             x = 7                             # what the NES puts beside the middle
+        grid = self.layouts[key]
+        if grid[y * 16 + x] != FLOOR:         # a monster would have carried it from there
+            x, y = min(((i, j) for j in range(9, 0, -1) for i in range(1, 14) if grid[j * 16 + i] == FLOOR),
+                       key=lambda p: abs(p[0] - x) + abs(p[1] - y))
         return y * 16 + 8, x * 16 + 8
 
 
@@ -399,6 +404,8 @@ def _room_objects(levels, key, keeper):
         x, y = at["block"]
         out += interaction(PUSH_TRIGGER, 1, y * 16 + 8, x * 16 + 8)
     out += _monsters(room)
+    if room["layout"] in SPITTING:
+        out += foes.statues(STATUE)
     if room["dark"]:
         out += bytes([0xF8, 0x08, 0, 0])
     if trigger in CLEAR | {BLOCK_DOOR}:
@@ -425,8 +432,6 @@ def _monsters(room):
     out = b""
     for m in dict.fromkeys(room["monsters"]):
         n = room["monsters"].count(m)
-        if m in BOSSES and not hasattr(foes, "install"):
-            continue
         for part in ([n] if n < 8 or m == WALLMASTER else [n - 4, 4]):
             out += foes.objects([m] * part)
     return out
@@ -795,8 +800,6 @@ class Keeper:
 
     def write(self):
         table = {n: (i.treasure, i.subid) for n, i in items.ITEMS.items()}
-        if not hasattr(items, "install"):
-            table = self._stand_ins()
         treasures = b"".join(bytes(table.get(n, (0, 0))) for n in range(0x40))
         out = b"\0\0" + b"".join(bytes([self.doors[n][0], self.doors[n][2][1] << 4 | self.doors[n][2][0]])
                                  for n in range(1, 10))
@@ -808,10 +811,3 @@ class Keeper:
         self.gb.write(CODE_BANK, 0x4000, code + treasures + out + b"".join(self.people))
         stub, _ = assemble(f"ld hl,$4000\n ld e,${CODE_BANK:x}\n jp $008A", 0x52D4)
         self.gb.write(8, 0x52D4, stub)
-
-    def _stand_ins(self):
-        """Plain objects for the treasures, for as long as items.py installs none."""
-        for n, item in items.ITEMS.items():
-            self.gb.write(0x15, 0x5129 + 4 * item.treasure, bytes([
-                0x08 | item.grab, item.param, 0xFF, item.picture if item.picture < 0x60 else 0x43]))
-        return {n: (i.treasure, 0) for n, i in items.ITEMS.items()}

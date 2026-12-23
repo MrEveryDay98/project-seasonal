@@ -72,51 +72,75 @@ def expected(levels, level):
 
 # --- can a player run out of keys? -------------------------------------------------
 
-def key_traps(levels, level):
-    """Orders in which to use up all keys without a way to the Triforce."""
-    rooms = {k: r for k, r in levels.rooms.items() if levels.level_of[k] == level}
-    stairs = {}
-    for k, c in levels.cellars.items():
-        if levels.level_of[k] == level and not c["cellar"]:
-            a, b = (k[0], c["left"] | 0x80), (k[0], c["right"] | 0x80)
-            stairs.setdefault(a, []).append(b)
-            stairs.setdefault(b, []).append(a)
-    seen, stuck = set(), []
-    goal = {k for k, r in rooms.items() if r["item"] in (TRIFORCE, ending.TRIFORCE_OF_POWER)}
+class Locks:
+    """Which rooms of a level can be reached with some of its locks opened."""
 
-    def reach(opened):
-        there, todo, locked = set(), [levels.start[level]], set()
+    def __init__(self, levels, level):
+        self.levels, self.start = levels, levels.start[level]
+        self.rooms = rooms = {k: r for k, r in levels.rooms.items() if levels.level_of[k] == level}
+        self.goal = {k for k, r in rooms.items() if r["item"] in (TRIFORCE, ending.TRIFORCE_OF_POWER)}
+        self.stairs = stairs = {}
+        for k, c in levels.cellars.items():
+            if levels.level_of[k] == level and not c["cellar"]:
+                a, b = (k[0], c["left"] | 0x80), (k[0], c["right"] | 0x80)
+                stairs.setdefault(a, []).append(b)
+                stairs.setdefault(b, []).append(a)
+
+    def reach(self, opened):
+        """(rooms, closed locks among them, keys lying there)"""
+        there, todo, locked = set(), [self.start], set()
         while todo:
             k = todo.pop()
             if k in there:
                 continue
             there.add(k)
-            todo += stairs.get(k, [])
+            todo += self.stairs.get(k, [])
             for side in SIDES:
-                kind, to = levels.doors_of(k)[side], (k[0], k[1] + STEP[side])
-                if kind == "wall" or to not in rooms:
+                kind, to = self.levels.doors_of(k)[side], (k[0], k[1] + STEP[side])
+                if kind == "wall" or to not in self.rooms:
                     continue
                 lock = frozenset((k, to))
                 if kind.startswith("key") and lock not in opened:
                     locked.add(lock)
-                elif kind != "shutter" or may_open(levels, k):
+                elif kind != "shutter" or may_open(self.levels, k):
                     todo.append(to)
-        return there, locked
+        return there, locked, sum(self.rooms[k]["item"] == KEY for k in there)
 
-    def go(opened):
-        if opened in seen:
-            return
-        seen.add(opened)
-        there, locked = reach(opened)
-        if goal & there:
-            return
-        if sum(rooms[k]["item"] == KEY for k in there) <= len(opened):
-            stuck.append(sorted(f"{min(a)[1] & 127:02x}-{max(a)[1] & 127:02x}" for a in opened))
-            return
-        for lock in locked:
-            go(opened | {lock})
-    go(frozenset())
-    return stuck
+    def traps(self):
+        """Orders in which to use up all keys without a way to the Triforce."""
+        seen, stuck = set(), []
+
+        def go(opened):
+            if opened in seen:
+                return
+            seen.add(opened)
+            there, locked, keys = self.reach(opened)
+            if self.goal & there:
+                return
+            if keys <= len(opened):
+                stuck.append(sorted(f"{min(a)[1] & 127:02x}-{max(a)[1] & 127:02x}" for a in opened))
+                return
+            for lock in locked:
+                go(opened | {lock})
+        go(frozenset())
+        return stuck
+
+    def wise(self, opened, extra):
+        """The locks to open next that still let every room be reached; `extra` keys
+        were brought along."""
+        poor = set()
+
+        def go(opened):
+            if opened in poor:
+                return False
+            there, locked, keys = self.reach(opened)
+            if there == set(self.rooms):
+                return True
+            if keys + extra > len(opened) and any(go(opened | {lock}) for lock in locked):
+                return True
+            poor.add(opened)
+            return False
+        return [lock for lock in self.reach(opened)[1] if go(opened | {lock})]
 
 
 def may_open(levels, key):
@@ -249,6 +273,7 @@ class Hero(Arena):
     def explore(self, level):
         """All of the level: every room, item and door. The way out comes last."""
         self.level, self.opened, self.tried, self.visited = level, set(), set(), {}
+        self.locks, self.brought = Locks(self.levels, level), self.m[KEYS]
         self.rooms = {k for k in self.levels.rooms if self.levels.level_of[k] == level}
         self.stairs = {}
         for k, c in self.levels.cellars.items():
@@ -279,7 +304,10 @@ class Hero(Arena):
         shut = [d for k in self.rooms for s in SIDES if (d := (k, s)) not in self.opened
                 and self.levels.doors_of(k)[s].startswith(("key", "bomb"))
                 and self.beyond(k, s) not in last]
-        self.check(f"Level {level}: every lock and cracked wall opened, but {shut}", not shut)
+        if shut:
+            self.notes.append(f"Level {level}: {len(shut) // 2} locks left, for want of keys")
+        self.check(f"Level {level}: every cracked wall and, while there are keys, every lock opened",
+                   not shut or not self.m[KEYS] and all(self.levels.doors_of(k)[s] != "bombable" for k, s in shut))
         route = self.route(lambda k: k in last, ())
         while route:
             for step in route:
@@ -327,13 +355,18 @@ class Hero(Arena):
     def route_to_door(self, kind, last):
         """Steps to the nearest closed door of a kind, and through it. Rather one
         that leads somewhere new."""
-        def shut(k, new):
+        def shut(k, new, wise):
             return [s for s in SIDES if self.levels.doors_of(k)[s].startswith(kind)
                     and (k, s) not in self.opened and (to := self.beyond(k, s)) in self.rooms
-                    and to not in last and (to not in self.visited or not new)]
+                    and to not in last and (to not in self.visited or not new)
+                    and (wise is None or frozenset((k, to)) in wise)]
         for new in True, False:
+            wise = None
+            if kind == "key" and new and not self.has(MAGIC_KEY):
+                wise = self.locks.wise(frozenset(frozenset((k, self.beyond(k, s))) for k, s in self.opened
+                                                 if self.levels.doors_of(k)[s].startswith("key")), self.brought)
             for k in self.near(last):
-                if sides := shut(k, new):
+                if sides := shut(k, new, wise):
                     return (self.route(lambda q: q == k, last) or []) * (k != self.here) + [(k, sides[0])]
 
     def near(self, last):
@@ -399,7 +432,7 @@ class Hero(Arena):
             m[BOMB_COUNT] = m[MAX_BOMBS]             # monsters would have dropped some
         self.bombs_used += 1
         m[ITEM_B] = items.BOMBS
-        self.place(y - 8 * (side == "N"), x)
+        self.place(y + dict(N=-8, S=8).get(side, 0), x)
         self.press(BUTTON[side], hold=2, wait=4)
         m[FACING] = SIDES.index(side)
         self.press("b", wait=16)
@@ -567,7 +600,7 @@ def main():
     with multiprocessing.Pool() as pool:
         results = pool.map(play, jobs, 1)[::-1]
     for n in only:
-        if n < 9 and (traps := key_traps(levels, n)):         # Level 8 holds the key to all locks
+        if n < 9 and (traps := Locks(levels, n).traps()):         # Level 8 holds the key to all locks
             print(f"note  Level {n}: keys can run out in {len(traps)} ways, such as "
                   f"{' '.join(min(traps, key=len))}")
     for failures, _, notes in results:

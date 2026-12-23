@@ -603,7 +603,7 @@ def _screens(gb):
 
 ASHES_TILE = 0xEA                             # of the NES monsters in the last level
 SHEET, SHEET_AT = 0x1F, (0x1A, 0x7C00)        # one that foes.py leaves unused
-ASHES_PICTURE, POWER_PICTURE = 0x52, 0x53     # subids of interaction $60
+ASHES_PICTURE, POWER_PICTURE = 0x6A, 0x6B     # subids of interaction $60
 
 
 def _pictures(gb, rom):

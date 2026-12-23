@@ -62,7 +62,7 @@ def _items():
     item(0x0B, "Magical Key", MAGIC_KEY, 0, 0x46, 2, "It fits every lock!")
     item(0x0C, "Raft", RAFT, 0, 0x4D, 2, "Set sail from a dock.")
     item(0x0D, "Stepladder", LADDER, 0, 0x4E, 2, "It spans narrow water.")
-    item(0x0E, "Triforce of\x01Power", TRIFORCE_OF_POWER, 0, 0x53, 2)  # see ending.py
+    item(0x0E, "Triforce of\x01Power", TRIFORCE_OF_POWER, 0, 0x6B, 2)  # see ending.py
     item(0x0F, "5 Rupees", RUPEES, 0x03, 0x29, 0)
     item(0x10, "Magical Rod", ROD, 0, 0x1E, 1, "Swing it to cast a beam.")
     item(0x11, "Book of Magic", BOOK, 0, 0x70, 2, "It sets the Rod's beam on fire.")

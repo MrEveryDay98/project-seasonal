@@ -1,271 +1,441 @@
-"""Turn NES overworld squares into Game Boy metatiles.
+"""Turn NES overworld squares into Seasons metatiles.
 
-Graphics come from three places: Seasons' own overworld tiles, NES tiles for
-things Seasons has no equivalent of, and a few shoreline tiles drawn here.
-Mountains and water are drawn per 8x8 quadrant from their neighbours, so the
-edges use Seasons' cliff art.
+Every tile drawn here comes from Seasons' own tilesets, read from the user's ROM
+by `art.py`. Cliffs, grass, dirt and lake banks are assembled per 8x8 quarter from
+their neighbours, the way the original maps use them.
 """
-import zlib
+import hashlib
 
-from .render import NES, tile_pixels
+from .art import Sheet
 from .world import COLS, ROWS
 
 DROP = 0                       # NES column left out of every room (docs/design.md)
 W = COLS - 1
 
-# Background palettes 2-7, four RGB555 colours each, light to dark.
-GROUND = (31, 29, 16)
-PALETTES = [
-    [GROUND, (12, 26, 6), (2, 14, 4), (0, 0, 0)],        # 2 green
-    [GROUND, (3, 12, 31), (0, 3, 17), (0, 0, 0)],        # 3 shoreline
-    [GROUND, (24, 17, 4), (14, 9, 4), (0, 0, 0)],        # 4 brown
-    [GROUND, (29, 15, 4), (17, 6, 2), (0, 0, 0)],        # 5 autumn
-    [(31, 31, 22), (3, 12, 31), (0, 3, 17), (0, 0, 0)],  # 6 water
-    [(24, 24, 23), (17, 17, 18), (9, 9, 11), (0, 0, 0)],  # 7 grey
-]
-GREEN, SHORE, BROWN, AUTUMN, WATER, GREY = range(2, 8)
-TERRAIN_PAL = {0: GREY, 1: BROWN, 2: GREEN, 3: BROWN}     # by NES palette
-TREE_PAL = {0: GREY, 1: AUTUMN, 2: GREEN, 3: AUTUMN}
+# Seasons tilesets we draw from: (graphics, unique graphics, layout)
+SHEETS = dict(
+    main=(0x41, 0x01, 0x00),       # overworld, summer
+    grave=(0x41, 0x13, 0x14),      # graveyard
+    hut=(0x41, 0x0B, 0x0C),        # Syrup's hut
+    north=(0x41, 0x0E, 0x0F),      # Tarm Ruins, north
+    desert=(0x41, 0x10, 0x11),     # Samasa Desert
+    subrosia=(0x50, 0x1B, 0x1F),   # Subrosia, by the market
+)
+BASE_GFX = 0x41
+ANIMATED = range(0x88, 0x90)       # slots the engine animates: keep in place
 
-BANK1, FLIPX, FLIPY = 0x08, 0x20, 0x40
+# Palette headers per region. All use the same palette numbers for the same jobs.
+SUMMER, AUTUMN, GRAVEYARD = range(3)
+REGION_PALETTES = [0x11, 0x12, 0x2D]
+TRIM, GREEN, BROWN, WATER = 0, 2, 4, 6
 
-# NES square indexes
+# NES square numbers
 ROCK = {0x1A, 0x1B, 0x27, 0x32, 0x33, 0x34, 0x35}
 WATERS = {0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x15, 0x16, 0x17, 0x18}
 FALLS = {0x0F, 0x36}
-CAVE, LADDER, BRIDGE, SAND = 0x0C, 0x0A, 0x0B, 0x37
-TREE, BOULDER = {0x19, 0x28}, {0x13, 0x26}
+CAVE, LADDER, BRIDGE, SAND, GRAVES = 0x0C, 0x0A, 0x0B, 0x37, {0x14, 0x29}
+TREE, BOULDER, ARMOS = {0x19, 0x28}, {0x13, 0x26}, {0x2A, 0x2B, 0x2C}
 GROUNDS = {0x0E, 0x2E, 0x2F, 0x30, 0x31}
+STATUES = {0x21, 0x22, 0x23, 0x24, 0x25, 0x2D}
+DEAD_TREE = {0x1C, 0x1D, 0x1E, 0x1F, 0x20}
+WET = WATERS | FALLS | {BRIDGE}
 
-# Cliff quadrants in Seasons' overworld tiles, for the top-left/bottom-left
-# quadrant; right-hand ones are mirrored. (tile, flags)
-_CLIFF = {
-    ("t", "fill"): (0x83, 0), ("b", "fill"): (0x83, 0),
-    ("t", "side"): (0x07, FLIPY), ("b", "side"): (0x07, 0),
-    ("t", "edge"): (0x19, 0), ("b", "edge"): (0x17, 0),
-    ("t", "corner"): (0x18, 0), ("b", "corner"): (0x15, 0),
-    ("t", "inner"): (0x08, 0), ("b", "inner"): (0x09, FLIPX),
-}
-# Metatile ids whose built-in behaviour suits each use. Everything in SOLID is
-# absent from Seasons' overworld tables, so it is just a wall.
-GROUND_IDS = [0x04, 0x05, 0x06, 0x07, 0x08, 0x09]          # can be dug
-SAND_IDS = [0x11, 0x12]
-FLOOR_IDS = [0x00, 0x02, 0x03, 0x1F, 0x21, 0x22, 0x23, 0x24]  # walkable, no digging
-SOLID_IDS = (list(range(0x30, 0x4D)) + [0x50, 0x51, 0x52, 0x53, 0x55, 0x56, 0x57]
-             + list(range(0x59, 0x5D)) + list(range(0x60, 0x6D)) + list(range(0x70, 0x7B))
-             + list(range(0x80, 0x94)) + [0x97, 0x98, 0x99, 0x9B] + list(range(0x9D, 0xAF))
-             + list(range(0xB0, 0xBF)))
-ANIMATED_SLOTS = set(range(0x88, 0x90))
+# Edge pieces: [corner, horizontal edge, vertical edge, fill] metatiles for the
+# top-left, top-right, bottom-left and bottom-right quarters.
+GRASS = [(0x15, 0x16, 0x18), (0x17, 0x16, 0x19), (0x1A, 0x1B, 0x18), (0x1C, 0x1B, 0x19)]
+DIRT = [(0x4D, 0x5F, 0x5D), (0x4E, 0x5F, 0x5E), (0x6D, 0x6F, 0x5D), (0x6E, 0x6F, 0x5E)]
+BANK = [(0x05, 0x06, 0x08), (0x07, 0x06, 0x09), (0x0A, 0x0B, 0x08), (0x0C, 0x0B, 0x09)]
+# Plateau rim: corner, horizontal, vertical, and the inside of a bend.
+RIM = [(0x31, 0x30, 0x52, 0x32), (0x34, 0x30, 0x53, 0x33),
+       (0x41, 0x40, 0x52, 0x42), (0x44, 0x40, 0x53, 0x43)]
+# Cliff face: left end, middle, right end; the lowest row has its own ends.
+FACE, FACE_FOOT = (0x45, 0x54, 0x46), (0x50, 0x54, 0x51)
 
-
-def rgb555(c):
-    return (c[0] | c[1] << 5 | c[2] << 10).to_bytes(2, "little")
-
-
-def encode_2bpp(px):
-    out = bytearray()
-    for row in px:
-        lo = hi = 0
-        for v in row:
-            lo, hi = lo << 1 | v & 1, hi << 1 | v >> 1
-        out += bytes((lo, hi))
-    return bytes(out)
-
-
-def _shore_tiles():
-    """8x8 water with a bank along the top, the left, both, or just the corner."""
-    wobble = [0, 0, 1, 1, 1, 0, 0, 1]
-
-    def make(depth):
-        px = []
-        for y in range(8):
-            row = []
-            for x in range(8):
-                d = depth(x, y)
-                row.append(0 if d < 2 else 3 if d < 3 else 2 if d < 4 else 1)
-            px.append(row)
-        return px
-    top = make(lambda x, y: y + wobble[x])
-    left = make(lambda x, y: x + wobble[y])
-    corner = make(lambda x, y: min(x, y) - max(0, 3 - (x + y) // 2) + 1)
-    inner = make(lambda x, y: max(x, y) + 1)
-    return dict(edge=top, side=left, corner=corner, inner=inner)
+# Metatile ids by behaviour. INERT ids do nothing special in the engine, so they
+# suit anything that is only solid or only open.
+DIGGABLE = [0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+            0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C,
+            0x1D, 0x1E, 0x4D, 0x4E, 0x5D, 0x5E, 0x5F, 0x6D, 0x6E, 0x6F, 0xAF, 0xBF]
+INERT = (list(range(0x30, 0x4D)) + [0x50, 0x51, 0x52, 0x53, 0x55, 0x56, 0x57]
+         + list(range(0x59, 0x5D)) + list(range(0x60, 0x6D)) + list(range(0x70, 0x7B))
+         + list(range(0x80, 0x94)) + [0x97, 0x98, 0x99, 0x9B] + list(range(0x9D, 0xAF))
+         + list(range(0xB0, 0xBF)) + [0x00, 0x02, 0x03, 0x1F, 0x21, 0x22, 0x23, 0x24])
 
 
 class Tileset:
-    def __init__(self, world):
+    def __init__(self, world, gb):
         self.world = world
+        self.sheets = {k: Sheet(gb, *v) for k, v in SHEETS.items()}
         self.index = {}
         for i in range(56):
             self.index.setdefault(world._ow_square(i)[1], i)
         # First match wins for look-alikes except the black square, where the
         # walkable one is the cave mouth.
-        self.index[world._ow_square(0x0C)[1]] = CAVE
+        self.index[world._ow_square(CAVE)[1]] = CAVE
         self.rooms = [world.overworld_room(r) for r in range(0x80)]
         self.grid = [[[self.index[s] for s in row[DROP + 1:]] for row in r["grid"]]
                      for r in self.rooms]
-        colors = world.levels[0][3:35]
-        self.nes_pixels = tile_pixels(world.rom, True)
-        # NES colour index -> Game Boy index, by brightness, for each palette.
-        self.shade = {}
-        for p in range(4):
-            lum = [sum(NES[(colors[p * 4 + i] & 63) * 3:][:3]) for i in range(4)]
-            order = sorted(range(4), key=lambda i: -lum[i])
-            self.shade[p] = [order.index(i) for i in range(4)]
-        self.custom = {}      # name -> pixels, needing a tile slot
-        self.metatiles = {}   # quadrants -> id
-        self.collision = bytearray(256)
-        self.pools = dict(ground=list(GROUND_IDS), sand=list(SAND_IDS),
-                          floor=list(FLOOR_IDS), solid=list(SOLID_IDS))
+        self.map = [[self.grid[y // ROWS * 16 + x // W][y % ROWS][x % W]
+                     for x in range(16 * W)] for y in range(8 * ROWS)]
+        self.regions = [self._region(r) for r in range(0x80)]
+        self._classify()
+        # One metatile table per region; tile graphics are shared by all.
+        self.metatiles = [{} for _ in REGION_PALETTES]
+        self.collision = [bytearray(256) for _ in REGION_PALETTES]
+        self.pools = [(list(DIGGABLE), list(INERT)) for _ in REGION_PALETTES]
+        self.tiles = {}            # (tile bytes) -> True, in order of first use
         self.layouts = [self._room(r) for r in range(0x80)]
+        self._assign_slots()
 
-    def at(self, room, x, y):
-        """Square index at a position that may run into a neighbouring room."""
-        gx, gy = room % 16 * W + x, room // 16 * ROWS + y
-        if not (0 <= gx < 16 * W and 0 <= gy < 8 * ROWS):
+    # --- reading the NES map -------------------------------------------------
+
+    def _region(self, room):
+        r = self.rooms[room]
+        if r["palette_outer"] == 0 and r["palette_inner"] == 0:
+            return GRAVEYARD
+        if room % 16 > 3 or room < 0x40:
+            return SUMMER          # the brown woods are all in the west
+        trees = [self._nes_palette(room, x, y) for y in range(ROWS) for x in range(W)
+                 if self.grid[room][y][x] in TREE]
+        return AUTUMN if trees.count(3) * 2 > len(trees) else SUMMER
+
+    def _nes_palette(self, room, x, y):
+        inner = 2 <= x + 1 <= 13 and 2 <= y <= 8
+        return self.rooms[room]["palette_inner" if inner else "palette_outer"]
+
+    def at(self, x, y):
+        """NES square at a map position, or None off the map."""
+        return self.map[y][x] if 0 <= x < 16 * W and 0 <= y < 8 * ROWS else None
+
+    def room_at(self, x, y):
+        return y // ROWS * 16 + x // W
+
+    def _wooded(self, x, y):
+        """Whether this part of the map is forest rather than mountain."""
+        room = self.room_at(x, y)
+        r = self.rooms[room]
+        return 2 in (r["palette_outer"], r["palette_inner"]) or self.regions[room] == AUTUMN
+
+    def _classify(self):
+        w, h = 16 * W, 8 * ROWS
+        rock = {(x, y) for y in range(h) for x in range(w)
+                if self.map[y][x] in ROCK
+                or self.map[y][x] == CAVE and self.at(x, y - 1) in ROCK | {None}}
+        self.rock = rock
+        # The foot of each cliff shows its face; what is behind is plateau.
+        self.face = set()
+        for x, y in rock:
+            foot = y
+            while (x, foot + 1) in rock:
+                foot += 1
+            top = y
+            while (x, top - 1) in rock:
+                top -= 1
+            if foot + 1 < h and foot - y < (2 if foot - top >= 4 else 1):
+                self.face.add((x, y))
+        self.top = rock - self.face
+        for x, y in rock:            # cave mouths need a face to sit in
+            if self.map[y][x] == CAVE:
+                self.top.discard((x, y))
+                self.face.add((x, y))
+        self.water = {(x, y) for y in range(h) for x in range(w) if self.map[y][x] in WET}
+        # Pair trees up into Seasons' big round ones, then plant plateaus.
+        self.big = {}
+        trees = {(x, y) for y in range(h) for x in range(w) if self.map[y][x] in TREE}
+        self._plant(trees)
+        self.inner = {(x, y) for x, y in self.top
+                      if self.regions[self.room_at(x, y)] != GRAVEYARD and all((x + i, y + j) in self.top or not (0 <= x + i < w and 0 <= y + j < h)
+                         for i in (-1, 0, 1) for j in (-1, 0, 1))}
+        self._plant({p for p in self.inner if self._wooded(*p)})
+        self.ground = {}
+        for y in range(h):
+            for x in range(w):
+                self.ground[x, y] = self._ground_kind(x, y)
+
+    def _plant(self, spots):
+        for x, y in sorted(spots, key=lambda p: (p[1], p[0])):
+            block = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)]
+            regions = {self.regions[self.room_at(*p)] for p in block if p in spots}
+            if len(regions) == 1 and all(p in spots and p not in self.big for p in block):
+                for q, p in enumerate(block):
+                    self.big[p] = q
+
+    def _ground_kind(self, x, y):
+        s, room = self.map[y][x], self.room_at(x, y)
+        if s == SAND:
+            return "sand"
+        if self.regions[room] == GRAVEYARD:
+            return "paving"
+        if (x, y) in self.top and (x, y) not in self.inner:
+            return "grass" if self._wooded(x, y) else "dirt"
+        if s not in GROUNDS:
             return None
-        return self.grid[gy // ROWS * 16 + gx // W][gy % ROWS][gx % W]
+        if any((x + i, y + j) in self.water for i in (-1, 0, 1) for j in (-1, 0, 1)):
+            return "bank"
+        return "grass" if self._wooded(x, y) else "dirt"
 
-    def _terrain(self, room, x, y, same, piece):
-        quads = []
-        for v, dy in (("t", -1), ("b", 1)):
-            for dx in (-1, 1):
-                n, h, d = (self.at(room, x + ox, y + oy) for ox, oy in
-                           ((0, dy), (dx, 0), (dx, dy)))
-                n, h, d = (s is None or s in same for s in (n, h, d))
-                kind = ("fill" if d else "inner") if n and h else \
-                    "side" if n else "edge" if h else "corner"
-                quads.append(piece(v, dx, kind))
-        return quads
+    # --- drawing ---------------------------------------------------------------
 
-    def _custom(self, name, pixels):
-        self.custom.setdefault(name, pixels)
-        return name
+    def q(self, sheet, metatile, quarter, pal=None):
+        """One quarter of a Seasons metatile as (tile key, attributes)."""
+        slot, data, attr = self.sheets[sheet].quad(metatile, quarter)
+        if slot in ANIMATED and sheet != "subrosia":
+            key = slot
+        else:
+            key = data
+            self.tiles.setdefault(data, True)
+        attr &= 0x67
+        if pal is not None:
+            attr = attr & 0x60 | pal
+        return key, attr
 
-    def _nes(self, idx, nes_pal, pal):
-        tiles = self.world._ow_square(idx)[1]
+    def whole(self, sheet, metatile, pal=None):
+        return [self.q(sheet, metatile, i, pal) for i in range(4)]
+
+    def _edged(self, x, y, pieces, fill, same):
         out = []
-        for q in (0, 2, 1, 3):  # NES order is by column
-            t = tiles[q]
-            sh = self.shade[nes_pal]
-            px = [[sh[c] for c in row] for row in self.nes_pixels[t]]
-            out.append((self._custom(("nes", t, tuple(sh)), px), pal))
+        for i in range(4):
+            dx, dy = i % 2 * 2 - 1, i // 2 * 2 - 1
+            v, h = same(x, y + dy), same(x + dx, y)
+            m = fill if v and h else pieces[i][2 if v else 1 if h else 0]
+            out.append(self.q("main", m, i))
         return out
 
-    def _square(self, room, x, y):
-        idx = self.grid[room][y][x]
-        inner = 2 <= x + 1 <= 13 and 2 <= y <= 8
-        np = self.rooms[room]["palette_inner" if inner else "palette_outer"]
-        pal, tree = TERRAIN_PAL[np], TREE_PAL[np]
+    def _ground(self, x, y):
+        kind = self.ground[x, y]
+        noise = hashlib.md5(bytes((x, y))).digest()[0]
 
-        def cliff(v, dx, kind):
-            t, f = _CLIFF[v, kind]
-            if dx > 0 and kind != "fill":
-                f ^= FLIPX
-            return t, f | pal
+        def same(a, b):
+            if not (0 <= a < 16 * W and 0 <= b < 8 * ROWS):
+                return True
+            k = self.ground[a, b]
+            if k is None:         # objects sit in a pale patch; walls do not
+                return self.map[b][a] in {CAVE, LADDER} or (a, b) in self.rock
+            return k == kind or (a, b) in self.rock or kind == "dirt" and k == "sand"
+        if kind == "bank":
+            def dry(a, b):
+                return (a, b) not in self.water or self.at(a, b) == BRIDGE
+            return self._edged(x, y, BANK, 0x04, dry)
+        if kind == "grass":
+            fill = 0x0D if noise % 24 == 0 else 0x0E if noise % 3 == 0 else 0x01
+            return self._edged(x, y, GRASS, fill, same)
+        if kind == "dirt":
+            return self._edged(x, y, DIRT, 0x0F if noise % 4 == 0 else 0x11, same)
+        if kind == "paving":
+            return self.whole("grave", 0x2B)
+        if kind == "sand":
+            return self.whole("desert", 0xAF)
+        return self.whole("main", 0x04)
 
-        def shore(v, dx, kind):
-            if kind == "fill":
-                return 0x88, WATER
-            f = (FLIPY if v == "b" else 0) | (FLIPX if dx > 0 else 0)
-            return self._custom(("shore", kind), _shore_tiles()[kind]), f | SHORE
+    def _plateau(self, x, y):
+        """Plateau top: rim outside, red and cream trim, ground inside."""
+        def same(a, b):
+            return (a, b) in self.top or not (0 <= a < 16 * W and 0 <= b < 8 * ROWS)
+        ground, out = None, []
+        for i in range(4):
+            dx, dy = i % 2 * 2 - 1, i // 2 * 2 - 1
+            v, h, d = same(x, y + dy), same(x + dx, y), same(x + dx, y + dy)
+            corner, horiz, vert, bend = RIM[i]
+            if not (v and h):
+                m = corner if not v and not h else vert if v else horiz
+            elif not d:
+                m = bend
+            else:
+                # Inside quarter: trim belongs to the rim on the far side.
+                v2, h2 = same(x, y - dy), same(x - dx, y)
+                far = RIM[(1 - i // 2) * 2 + i % 2], RIM[i // 2 * 2 + 1 - i % 2], RIM[3 - i]
+                if not v2 and not h2:
+                    m = far[2][0]
+                elif not v2:
+                    m = far[0][1]
+                elif not h2:
+                    m = far[1][2]
+                elif not same(x - dx, y - dy):
+                    m = far[2][3]
+                elif not same(x + dx, y - dy):
+                    m = far[0][3]
+                elif not same(x - dx, y + dy):
+                    m = far[1][3]
+                else:
+                    ground = ground or self._ground(x, y)
+                    out.append(ground[i])
+                    continue
+            out.append(self.q("main", m, i))
+        return out
 
-        if idx in ROCK:
-            return "solid", self._terrain(room, x, y, ROCK | {CAVE}, cliff)
-        if idx in WATERS:
-            return "solid", self._terrain(room, x, y, WATERS | FALLS | {BRIDGE, LADDER}, shore)
-        if idx in FALLS:
+    def _cliff(self, x, y):
+        out = []
+        foot = (x, y + 1) not in self.face
+        for i in range(4):
+            end = (x + i % 2 * 2 - 1, y) not in self.face and x + i % 2 * 2 - 1 in range(16 * W)
+            row = FACE_FOOT if foot else FACE
+            out.append(self.q("main", row[i % 2 * 2 if end else 1], i))
+        return out
+
+    def _structure(self, x, y):
+        """Entrances and the statues or dead trees that go with them."""
+        s = self.map[y][x]
+        group = STATUES if s in STATUES or self.at(x, y - 1) in STATUES else DEAD_TREE
+        inside = group | {CAVE}
+        top = y if self.at(x, y - 1) not in group else y - 1
+        left = x
+        while self.at(left - 1, top) in inside and left > x - 4 \
+                and self.at(left, top) not in (0x21, 0x1C):
+            left -= 1
+        width = 1
+        while self.at(left + width, top) in inside and self.at(left + width, top) not in (0x21, 0x1C):
+            width += 1
+        col, row = x - left, y - top
+        if width >= 3:
+            if group is DEAD_TREE:
+                return self.whole("hut", (0xA0, 0xA1, 0xA2, 0xB0, 0xED, 0xB2)[row * 3 + col])
+            if width == 4:            # the double-width entrance
+                if col == 0:
+                    return self.whole("north", 0xB7 if row else 0xA7)
+                col -= 1
+            return self.whole("subrosia", (0x84, 0x85, 0x86, 0x94, 0xED, 0x96)[row * 3 + col], BROWN)
+        if group is DEAD_TREE and width == 1:     # half of it was cropped off
+            return self.whole("main", 0xCB)
+        if group is DEAD_TREE:
+            return self.whole("grave", (0xA1, 0xA2, 0xB1, 0xB2)[row * 2 + col % 2], BROWN)
+        return self.whole("north", 0xB7 if row else 0xA7)
+
+    def _square(self, x, y):
+        """(can walk, can dig, four quarters)"""
+        s, at = self.map[y][x], (x, y)
+        if s in ROCK or s == CAVE and at in self.rock:
+            if s == CAVE:          # closed until there are caves to enter
+                return False, False, self.whole("main", 0xE8)
+            if at in self.big:
+                return False, False, self._big_tree(at)
+            if at in self.inner:   # nobody walks up here: trees or rocks
+                return False, False, self.whole("main", 0xCB if self._wooded(x, y) else 0x64)
+            return False, False, self._plateau(x, y) if at in self.top else self._cliff(x, y)
+        if s in WATERS:
+            deep = all((x + i, y + j) in self.water or self.at(x + i, y + j) is None
+                       for i in range(-2, 3) for j in range(-2, 3))
+            return False, False, self.whole("main", 0xFA if deep else 0xFD)
+        if s in FALLS:
             # The NES lets you step into the foot of the falls.
-            return "floor" if idx == 0x0F else "solid", [(0x8D, WATER)] * 4
-        if idx in GROUNDS:
-            p = pal if pal == GREY else GREEN
-            # Sparse grass tufts, placed by position so builds are repeatable.
-            if p == GREEN and zlib.crc32(bytes((room, x, y))) % 14 == 0:
-                return "ground", [(0x80, GREEN), (0xA3, GREEN | FLIPX), (0xA3, GREEN), (0x80, GREEN)]
-            return "ground", [(0x80, p)] * 4
-        if idx == SAND:
-            return "sand", [(0xCC, BROWN)] * 4
-        if idx == CAVE:
-            # Solid until there are caves to enter.
-            return "solid", [(0x0A, pal), (0x0A, pal | FLIPX), (0x1A, pal), (0x1A, pal | FLIPX)]
-        if idx in TREE:
-            return "solid", self._nes(idx, np, tree)
-        if idx in BOULDER:
-            return "solid", [(0x94, pal), (0x96, pal), (0x95, pal), (0x97, pal)]
-        if idx in (LADDER, BRIDGE):
-            return "floor", self._nes(idx, np, BROWN)
-        return "solid", self._nes(idx, np, pal)
+            return s == 0x0F, False, self.whole("main", 0xFF)
+        if s in GROUNDS:
+            return True, self.ground[at] != "paving", self._ground(x, y)
+        if s == SAND:
+            return True, True, self._ground(x, y)
+        if s in TREE:
+            return False, False, self._big_tree(at) if at in self.big else self.whole("main", 0xCB)
+        if s in BOULDER:
+            return False, False, self.whole("main", 0xC0)
+        if s in ARMOS:
+            return False, False, self.whole("main", 0x9C)
+        if s in GRAVES:
+            return False, False, self.whole("grave", 0xD5)
+        if s == LADDER:
+            return True, False, self.whole("main", 0xD0)
+        if s == BRIDGE:
+            t = 0x2D if self.at(x, y - 1) != BRIDGE else 0x2E
+            b = 0x2E if self.at(x, y + 1) != BRIDGE else 0x2D
+            return True, False, [self.q("main", t, 0), self.q("main", t, 1),
+                                 self.q("main", b, 2), self.q("main", b, 3)]
+        if s in STATUES | DEAD_TREE or s == CAVE:
+            return False, False, self._structure(x, y)
+        raise ValueError(f"no art for NES square {s:02x}")
+
+    def _big_tree(self, at):
+        return self.whole("main", (0x70, 0x71, 0x80, 0x81)[self.big[at]])
 
     def _room(self, room):
-        rows = []
+        region, rows = self.regions[room], []
+        table, collision = self.metatiles[region], self.collision[region]
+        digs, inert = self.pools[region]
         for y in range(ROWS):
             row = bytearray(16)
             for x in range(W):
-                kind, quads = self._square(room, x, y)
-                key = kind, tuple(quads)
-                if key not in self.metatiles:
-                    if not self.pools[kind]:
-                        raise ValueError(f"out of {kind} metatile ids")
-                    self.metatiles[key] = self.pools[kind].pop(0)
-                    if kind == "solid":
-                        self.collision[self.metatiles[key]] = 0x0F
-                row[x] = self.metatiles[key]
+                walk, dig, quads = self._square(room % 16 * W + x, room // 16 * ROWS + y)
+                key = walk, dig, tuple(quads)
+                if key not in table:
+                    pool = digs if dig and digs else inert
+                    if not pool:
+                        raise ValueError("out of metatile ids")
+                    table[key] = pool.pop(0)
+                    collision[table[key]] = 0 if walk else 0x0F
+                row[x] = table[key]
             rows.append(bytes(row))
         return b"".join(rows)
 
-    def finish(self):
-        """Give custom tiles the slots nothing else uses.
+    def _assign_slots(self):
+        """Reuse tiles the base graphics already load; put the rest in free slots."""
+        base = self.sheets["main"].vram
+        where = {}
+        for slot, data in base.items():
+            # The village tiles at $60-$7F are not part of the base we rely on.
+            if slot not in ANIMATED and not 0x60 <= slot < 0x80:
+                where.setdefault(data, slot)
+        kept = {where[t] for t in self.tiles if t in where}
+        free = [s for s in list(range(0x60, 0x80)) + list(range(0x60)) + list(range(0x80, 0x100))
+                if s not in kept and s not in ANIMATED]
+        extra = [t for t in self.tiles if t not in where]
+        if len(extra) > len(free):
+            raise ValueError(f"{len(extra)} tiles for {len(free)} slots")
+        self.gfx = dict(zip(free, extra))
+        self.slot = {t: where[t] for t in self.tiles if t in where}
+        self.slot.update((t, s) for s, t in self.gfx.items())
 
-        Returns (mapping data, collision data, {slot: 16 bytes})."""
-        used = {t for _, q in self.metatiles for t, _ in q if isinstance(t, int)}
-        free = [s for s in list(range(0x60, 0x80)) + list(range(0x100))
-                if s not in used | ANIMATED_SLOTS]
-        free = list(dict.fromkeys(free))
-        if len(self.custom) > len(free):
-            raise ValueError("out of tile slots")
-        slot = dict(zip(self.custom, free))
-        gfx = {slot[n]: encode_2bpp(px) for n, px in self.custom.items()}
-        mapping = bytearray(2048)
-        for (_, quads), i in self.metatiles.items():
-            for q, (t, attr) in enumerate(quads):
-                mapping[i * 8 + q] = slot[t] if t in slot else t
-                mapping[i * 8 + 4 + q] = attr | BANK1
-        return bytes(mapping), bytes(self.collision), gfx
+    def mappings(self, region):
+        """The engine's 2 KiB metatile table for one region."""
+        out = bytearray(2048)
+        for (_, _, quads), i in self.metatiles[region].items():
+            for n, (t, attr) in enumerate(quads):
+                out[i * 8 + n] = t if isinstance(t, int) else self.slot[t]
+                out[i * 8 + 4 + n] = attr | 0x08         # VRAM bank 1
+        return bytes(out)
 
 
 def compress_layouts(layouts):
     """Seasons' large-room format: a 4 KiB dictionary plus a stream per room.
 
     Flag bytes (low bit first) choose between a literal and a dictionary run
-    of 3-18 bytes. The game only buffers 176 bytes per room."""
+    of 3-18 bytes. The game only buffers 176 bytes per room, so the dictionary is
+    filled with rows from whichever rooms still do not fit."""
+    limit = ROWS * 16
     counts = {}
     for l in layouts:
         for y in range(ROWS):
             row = l[y * 16:y * 16 + 16]
             counts[row] = counts.get(row, 0) + 1
-    best = sorted(counts, key=lambda r: (-counts[r], r))[:256]
-    dictionary = b"".join(best).ljust(0x1000, b"\0")
-    streams = []
-    for l in layouts:
-        out, pos, items = bytearray(), 0, []
-        while pos < len(l):
-            n = min(18, len(l) - pos)
-            while n >= 3 and dictionary.find(l[pos:pos + n]) < 0:
-                n -= 1
-            if n >= 3:
-                at = dictionary.find(l[pos:pos + n])
-                items.append((1, bytes((at & 0xFF, at >> 8 | (n - 3) << 4))))
-            else:
-                n = 1
-                items.append((0, l[pos:pos + 1]))
-            pos += n
-        for i in range(0, len(items), 8):
-            out.append(sum(f << k for k, (f, _) in enumerate(items[i:i + 8])))
-            out += b"".join(b for _, b in items[i:i + 8])
-        if len(out) > ROWS * 16:
-            raise ValueError("room layout does not fit the game's buffer")
-        streams.append(bytes(out))
-    return dictionary, streams
+    chosen = [r for r in sorted(counts, key=lambda r: (-counts[r], r)) if counts[r] > 2][:96]
+    while True:
+        dictionary = b"".join(chosen)
+        streams = [_compress(l, dictionary) for l in layouts]
+        tight = [i for i, s in enumerate(streams) if len(s) > limit]
+        if not tight:
+            return dictionary.ljust(0x1000, b"\0"), streams
+        for i in tight:
+            rows = [layouts[i][y * 16:y * 16 + 16] for y in range(ROWS)]
+            rows = [r for r in rows if r not in chosen]
+            chosen.append(max(rows, key=lambda r: (counts[r], len(_compress(r, dictionary)))))
+        if len(chosen) > 256:
+            raise ValueError("room layouts do not fit the game's buffer")
+
+
+def _compress(layout, dictionary):
+    items, pos = [], 0
+    while pos < len(layout):
+        n = min(18, len(layout) - pos)
+        while n >= 3 and dictionary.find(layout[pos:pos + n]) < 0:
+            n -= 1
+        if n >= 3:
+            at = dictionary.find(layout[pos:pos + n])
+            items.append((1, bytes((at & 0xFF, at >> 8 | (n - 3) << 4))))
+        else:
+            n = 1
+            items.append((0, layout[pos:pos + 1]))
+        pos += n
+    out = bytearray()
+    for i in range(0, len(items), 8):
+        out.append(sum(f << k for k, (f, _) in enumerate(items[i:i + 8])))
+        out += b"".join(b for _, b in items[i:i + 8])
+    return bytes(out)
 
 
 def decompress_layout(dictionary, stream):

@@ -33,7 +33,7 @@ Add `--quest 2` for the second quest.
     python -m pytest                              # no ROM needed
     python tools/crosscheck_6502.py path/to/nes.nes   # needs py65
     python tools/playtest.py build/seasonal.gbc       # needs pyboy, pillow
-    python tools/check_rooms.py path/to/nes.nes build/seasonal.gbc
+    python tools/check_rooms.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc
 
 The last two run the built ROM in an emulator: one starts a new game and walks
 between rooms, the other loads all 128 rooms and compares layout and collision

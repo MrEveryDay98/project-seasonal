@@ -51,12 +51,21 @@ so on). Cave indexes refer to slots; use `level_number` for display.
 - NES rooms $00-$7F replace room group 4, which uses the engine's large rooms.
   The original group's warps, objects, signs and tile changes are blanked.
 - Layouts use the game's own compression, in new bank $40.
-- One tileset covers the whole map. A small hook in bank 0 loads its metatiles
-  from bank $41, because the game's own tables share compressed data.
+- Three regions share one set of tile graphics but have their own palette and
+  metatile table: summer (most of the map), autumn (the brown woods in the west)
+  and graveyard. A small hook in bank 0 loads the tables from bank $42.
 - Metatile ids matter: the engine gives some ids behaviour (diggable, cuttable,
   water, warp). `tileset.py` picks ids from pools by what the square should do.
-- Cliffs, ground, water and boulders use Seasons art. Trees, statues, graves,
-  bridges and ladders are converted from the NES ROM at build time.
+- All art is Seasons' own. `art.py` decompresses it from the user's ROM; the repo
+  only names tilesets and metatile numbers.
+- Mountains are plateaus: a rim with red and cream trim, a layered cliff face on
+  the south side, and big trees (forest) or rock piles (mountain) on top.
+- NES trees are paired into Seasons' large round trees where a 2x2 block fits;
+  the rest use the one-tile tree.
+- Level entrances use Syrup's hut where the NES had a tree, and the Subrosian
+  stone face elsewhere. Statues are Tarm Ruins totems; Armos are Seasons' Armos.
+- When secrets go in, a burnable square inside a big tree or a bombable one in a
+  cliff must not stand out, or the art will give it away.
 - Water and trees are plain walls for now, so the flippers, raft and candle will
   need them changed.
 - The map screen is blank: it still expects Seasons' maps.

@@ -35,7 +35,7 @@ def main():
         with open(os.path.join(args.out, "seasonal.gbc"), "wb") as f:
             f.write(data)
         print(f"wrote {args.out}/seasonal.gbc "
-              f"({len(ts.metatiles)} metatiles, {len(ts.custom)} custom tiles)")
+              f"(metatiles per region: {[len(m) for m in ts.metatiles]}, {len(ts.gfx)} extra tiles)")
     elif args.command == "extract":
         data = dict(quest=args.quest,
                     overworld=[world.overworld_room(r) for r in range(0x80)],

@@ -3,8 +3,9 @@ import random
 
 import pytest
 
+from seasonal.art import decompress
 from seasonal.gbrom import GbRom
-from seasonal.tileset import compress_layouts, decompress_layout, encode_2bpp
+from seasonal.tileset import compress_layouts, decompress_layout
 
 
 def blank():
@@ -50,5 +51,15 @@ def test_layout_compression_round_trip():
     assert [decompress_layout(dictionary, s) for s in streams] == layouts
 
 
-def test_encode_2bpp():
-    assert encode_2bpp([[0, 1, 2, 3, 0, 0, 0, 3]]) == bytes([0b01010001, 0b00110001])
+def test_graphics_decompression():
+    gb = blank()
+    # Short back-references: literal 7, then copy 5 bytes from distance 1.
+    gb.write(5, 0x4000, bytes([0b01000000, 7, 4 << 5]))
+    assert decompress(gb, 0x45, 0x4000, 6) == bytes([7] * 6)
+    # Bitmap mode: bytes flagged 1 repeat the common value.
+    gb.write(5, 0x5000, bytes([0xFF, 0xFE, 9, 3]))
+    assert decompress(gb, 0x85, 0x5000, 16) == bytes([9] * 15 + [3])
+    # Raw data runs on into the next bank.
+    gb.write(5, 0x7FFF, b"a")
+    gb.write(6, 0x4000, b"b")
+    assert decompress(gb, 0x05, 0x7FFF, 2) == b"ab"

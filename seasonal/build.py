@@ -4,15 +4,15 @@ The NES overworld takes over Seasons' room group 4 (rooms $00-$7F). It has large
 rooms, and every per-room table is indexed by group, so the original contents of
 those rooms can be blanked in place. New data goes into banks $40 and up.
 """
-from .gbrom import GbRom
-from .tileset import PALETTES, Tileset, compress_layouts, rgb555
+from .gbrom import BANK, GbRom
+from .tileset import BASE_GFX, REGION_PALETTES, Tileset, compress_layouts
 
 GROUP = 4
 START_ROOM, START_Y, START_X = 0x77, 0x58, 0x68
 
-LAYOUT_BANK, TILESET_BANK = 0x40, 0x41
-TILESET_INDEX = 0x1B      # slot in the game's tileset table
-MAPPING_INDEX = 0x3F      # unused by the game; our hook recognises it
+LAYOUT_BANK, TILESET_BANK = 0x40, 0x42      # layouts run on into $41
+TILESET_INDEX = 0x1B      # first of our slots in the game's tileset table
+MAPPING_INDEX = 0x40      # past the game's own; our hook recognises these
 UNIQUE_GFX_INDEX = 0x10
 GFX_BANK = 0x14           # tile graphics must be in a bank below $40
 HOOK = 0x3F00
@@ -26,12 +26,11 @@ def ptr(addr):
 
 def build(world, seasons_path):
     gb = GbRom.load(seasons_path)
+    ts = Tileset(world, gb)       # reads art, so before anything is patched
     gb.expand()
-    ts = Tileset(world)
-    mapping, collision, gfx = ts.finish()
     _layouts(gb, ts.layouts)
-    _tileset(gb, mapping, collision, gfx)
-    _blank_group(gb)
+    _tileset(gb, ts)
+    _blank_group(gb, ts.regions)
     _new_game(gb)
     return gb.finish("SEASONAL"), ts
 
@@ -43,25 +42,32 @@ def _layouts(gb, layouts):
     for r, s in enumerate(streams):
         table[r * 2:r * 2 + 2] = ptr(0x200 + len(data))
         data += s
-    gb.write(LAYOUT_BANK, 0x4000, dictionary + table + data)
+    blob = dictionary + table + data
+    if len(blob) > 2 * BANK:
+        raise ValueError("room layouts need more than two banks")
+    gb.write(LAYOUT_BANK, 0x4000, blob[:BANK])
+    gb.write(LAYOUT_BANK + 1, 0x4000, blob[BANK:])
     # roomLayoutGroupTable entry 4: large-room format, table and data pointers.
     gb.write(4, 0x4C4C + 8 * GROUP,
              bytes([0, LAYOUT_BANK]) + ptr(0x4000) + bytes([LAYOUT_BANK]) + ptr(base) + b"\0")
 
 
-def _tileset(gb, mapping, collision, gfx):
-    gb.write(TILESET_BANK, 0x4000, mapping + collision)
+def _tileset(gb, ts):
+    gfx = ts.gfx
+    data = b"".join(ts.mappings(r) + bytes(ts.collision[r]) for r in range(len(REGION_PALETTES)))
+    gb.write(TILESET_BANK, 0x4000, data)
 
     # Replaces the call to loadTilesetLayout in loadTilesetAndRoomLayout. For our
-    # tileset, copy mappings and collisions straight from ROM.
+    # tilesets, copy mappings and collisions straight from ROM; each is $900 bytes.
     hook = bytes([
         0xFA, 0x23, 0xCD,                    # ld a,(wTilesetLayout)
-        0xFE, MAPPING_INDEX,                 # cp MAPPING_INDEX
-        0xC2, 0xB7, 0x36,                    # jp nz,loadTilesetLayout
+        0xD6, MAPPING_INDEX,                 # sub MAPPING_INDEX
+        0xDA, 0xB7, 0x36,                    # jp c,loadTilesetLayout
+        0x47, 0x87, 0x87, 0x87, 0x80,        # ld b,a; a = a * 9
+        0xC6, 0x40, 0x67, 0x2E, 0x00,        # add $40; ld h,a; ld l,0
         0x3E, TILESET_BANK,                  # ld a,TILESET_BANK
         0xE0, 0x97, 0xEA, 0x22, 0x22,        # setrombank
         0x3E, 0x03, 0xE0, 0x70,              # WRAM bank 3
-        0x21, 0x00, 0x40,                    # ld hl,mapping
         0x11, 0x00, 0xD0,                    # ld de,w3TileMappingData
         0x01, 0x00, 0x08,                    # ld bc,$0800
         0xCD, 0x72, 0x04,                    # call copyMemoryBc
@@ -98,23 +104,21 @@ def _tileset(gb, mapping, collision, gfx):
     gb.write_free(4, header_at, header)
     gb.write(4, 0x595E + 2 * UNIQUE_GFX_INDEX, ptr(header_at), expect=ptr(0x5884))
 
-    # Palette header $10 points at this block (background palettes 2-7).
-    gb.write(0x16, 0x49B0, b"".join(rgb555(c) for p in PALETTES for c in p))
-
-    gb.write(4, 0x4C84 + 8 * TILESET_INDEX, bytes([
-        0x0F,                 # overworld collisions, not a dungeon
-        0x01,                 # outdoors
-        UNIQUE_GFX_INDEX,
-        0x41,                 # base graphics: overworld, summer
-        0x10,                 # palette header
-        MAPPING_INDEX,
-        GROUP,                # layout group
-        0x00,                 # animation
-    ]))
+    for r, palette in enumerate(REGION_PALETTES):
+        gb.write(4, 0x4C84 + 8 * (TILESET_INDEX + r), bytes([
+            0x0F,                 # overworld collisions, not a dungeon
+            0x01,                 # outdoors
+            UNIQUE_GFX_INDEX,
+            BASE_GFX,
+            palette,
+            MAPPING_INDEX + r,
+            GROUP,                # layout group
+            0x00,                 # animation
+        ]))
 
 
-def _blank_group(gb):
-    gb.write(4, 0x554C, bytes([TILESET_INDEX]) * 0x80)         # tileset per room
+def _blank_group(gb, regions):
+    gb.write(4, 0x554C, bytes(TILESET_INDEX + r for r in regions))   # tileset per room
     gb.write(4, 0x4A4C, bytes([MUS_OVERWORLD]) * 0x80)         # music per room
     gb.write(1, 0x4D41, bytes(0x80))                           # dungeon properties
     gb.write(4, 0x6075, b"\0\0")                               # single tile changes

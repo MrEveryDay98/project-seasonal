@@ -253,6 +253,13 @@ def _weapons(gb):
                 row[kind] = effect
         gb.write(7, MODES + 32 * n, row)
     HIT, CLINK, STOP, BURN = 0x21, 0x1B, 0x1C, 0x20
+    # Pols Voice: the sword hurts it as on the NES, and one arrow is enough
+    row = MODES + 32 * 0x21
+    bumps = gb.read(7, row + 4, 6)
+    if set(bumps) - {0x0C, 0x0D, 0x0E}:
+        raise ValueError("Pols Voice is not as expected")
+    gb.write(7, row + 4, bytes(b - 4 for b in bumps))   # the same push, with damage
+    gb.write(7, row + bosses.ARROW, b"\x09\x09")
     mode(bosses.SOFT, link=2, shields=6, swords=HIT, rod=HIT, bomb=HIT, arrow=HIT, silver=HIT,
          boomerang=STOP, seeds=BURN)
     mode(bosses.HARD, link=2, shields=6, swords=CLINK, rod=STOP, arrow=STOP, silver=STOP,

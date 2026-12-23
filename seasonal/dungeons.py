@@ -7,6 +7,7 @@ twice, which puts the doors in the middle of the room, and one row on each side 
 the middle.
 """
 from . import foes, items
+from .art import decompress
 from .asm import assemble
 from .caves import entrances, game_text, write_layouts
 from .items import ITEMS
@@ -236,6 +237,7 @@ def install(gb, world, ts):
     _rooms(gb, levels)
     _dungeon_data(gb, levels)
     _shared_keys(gb)
+    _names(gb)
     gb.write(1, 0x5DBF, ptr(0x5DC9))      # no endless corridors in group 5
     _warps(gb, levels)
     texts = Texts(gb)
@@ -267,17 +269,21 @@ def _rooms(gb, levels):
             under = key in levels.cellars
             gb.write(4, tilesets[group] + r, bytes([(CELLAR_TILESETS if under else TILESETS) + level]))
             gb.write(4, music[group] + r, bytes([MUS_CELLAR if under else MUSIC[level]]))
-            gb.write(1, properties[group] + r, bytes([0 if under else _properties(levels.rooms[key])]))
+            gb.write(1, properties[group] + r, bytes([0 if under else _properties(
+                levels.rooms[key], r & 0x7F == levels.world.levels[level][0x30])]))
 
 
-def _properties(room):
+def _properties(room, goal):
     """What the map screen and the compass know, and whether it is dark."""
     bits = sum(1 << n for n, side in enumerate(SIDES) if room["doors"][side] != "wall")
     if room["item"] == KEY:
         bits |= 0x10
-    if room["item"] == TRIFORCE:
+    if goal:
         bits |= 0x40
     return bits | 0x80 * room["dark"]
+
+
+FLOOR_SIGNS = 0x6881                      # where the map screen draws the list of floors
 
 
 def _dungeon_data(gb, levels):
@@ -296,6 +302,8 @@ def _dungeon_data(gb, levels):
             under[i] = r                      # so that the game can find itself there
         table += bytes([0xC5 + group, start, 2 * (level - 1), 1, 3, 0, 0, 0])
         plans += bytes(plan) + bytes(under)
+        at = FLOOR_SIGNS + 2 * level
+        gb.write(2, at + 1, gb.read(2, at, 1))        # one floor each, so the skull is beside it
     gb.write(1, 0x4CE5, table)
     gb.write(1, 0x4F41, plans)
 
@@ -312,6 +320,74 @@ def _shared_keys(gb):
         if gb.read(bank, addr, len(old)) != old:
             raise ValueError("the small key code is not where it was expected")
         gb.write(bank, addr, new)
+
+
+PLATES, PLATE_ROWS = 0x6C46, (0, 16, 32, 8, 24)      # the names on the dungeon map
+FONT = 0x4720                                         # bank $1C; 16 bytes a letter, 8x16
+
+
+def _names(gb):
+    """Write "Level n" on the name plate beside each map, in the game's own letters."""
+    first, end = gb.read(1, PLATES, 6), 0x628F
+    bank, at = first[0] & 0x3F, first[1] << 8 | first[2]
+    plates = [gb.read(1, PLATES + 6 * n, 6) for n in range(9)]
+    art = [decompress(gb, h[0], h[1] << 8 | h[2], 640) for h in plates]
+    for n, tiles in enumerate(art):
+        plate = [[0] * 64 for _ in range(40)]
+        for i in range(40):
+            row, col = PLATE_ROWS.index(i & ~7), i & 7
+            for y in range(8):
+                low, high = tiles[16 * i + 2 * y:16 * i + 2 * y + 2]
+                for x in range(8):
+                    plate[row * 8 + y][col * 8 + x] = (low >> 7 - x & 1) | (high >> 7 - x & 1) << 1
+        inside = [c for line in plate[9:31] for c in line[8:56]]
+        paper, ink = sorted(range(4), key=inside.count)[:1:-1]
+        for y in range(2, 38):                # the corners keep their ornament
+            for x in range(5, 59):
+                if 14 <= x < 50 or 9 <= y < 31 or y > 30 and 8 <= x < 56:
+                    plate[y][x] = paper
+        for i, letter in enumerate(f"Level {n + 1}".encode()):
+            for y, bits in enumerate(gb.read(0x1C, FONT + 16 * letter, 16)):
+                for x in range(8):
+                    if not bits >> 7 - x & 1:
+                        plate[12 + y][4 + 8 * i + x] = ink
+        out = bytearray(640)
+        for y, line in enumerate(plate):
+            for x, c in enumerate(line):
+                k = 16 * (PLATE_ROWS[y // 8] + x // 8) + 2 * (y & 7)
+                out[k] |= (c & 1) << 7 - (x & 7)
+                out[k + 1] |= (c >> 1) << 7 - (x & 7)
+        data = _compress(bytes(out))
+        if at + len(data) > end:
+            raise ValueError("no room for the names of the levels")
+        gb.write(bank, at, data)
+        gb.write(1, PLATES + 6 * n, bytes([0x40 | bank]) + at.to_bytes(2, "big"))
+        at += len(data)
+
+
+def _compress(data):
+    """The game's method 1: bytes, and copies from up to 32 bytes back."""
+    parts, i = [], 0
+    while i < len(data):
+        best = (0, 0)
+        for back in range(min(i, 32)):
+            n = 0
+            while i + n < len(data) and n < 255 and data[i + n] == data[i + n - 1 - back]:
+                n += 1
+            best = max(best, (n, -back))
+        n, back = best[0], -best[1]
+        if n < 2:
+            parts.append((0, data[i:i + 1]))
+            i += 1
+        else:
+            parts.append((1, bytes([(n - 1) << 5 | back] if n <= 8 else [back, n])))
+            i += n
+    out = b""
+    for i in range(0, len(parts), 8):
+        group = parts[i:i + 8]
+        out += bytes([sum(f << 7 - j for j, (f, _) in enumerate(group))])
+        out += b"".join(d for _, d in group)
+    return out
 
 
 # --- warps ------------------------------------------------------------------------

@@ -144,6 +144,12 @@ NAMES = dict(
     mode=0xCBB3, step=0xCBB4, came_from=0xCBBB, row=0xCBBC, first=options.FIRST)
 
 
+def on_sound_change(gb, labels, bank, sound):
+    """Have a change of the music or the sounds be heard at once."""
+    code, _ = assemble(f"ld hl,{sound['refresh']}\n ld e,{bank}\n jp $008A", labels["sounds_changed"])
+    gb.write(BANK, labels["sounds_changed"], code, expect=b"\xC9" + bytes(len(code) - 1))
+
+
 def install(gb, routines):
     """`routines`: what options.install returned."""
     at, names = TILES, dict(NAMES, save=routines["save"], masks=routines["masks"])
@@ -518,7 +524,7 @@ letter_next:
     jr nz,values_next
     ret
 
-sounds_changed:             ; replaced by the module that has other music
+sounds_changed:             ; see on_sound_change
     ret
     nop
     nop

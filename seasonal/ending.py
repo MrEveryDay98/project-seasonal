@@ -15,6 +15,7 @@ from . import art, finish, items
 from .asm import assemble
 from .caves import game_text
 from .items import ITEMS
+from .soundcode import LAST_FANFARE
 from .sprites import NesSprites
 
 BANK = 0x55
@@ -24,7 +25,7 @@ ITEM_FLAG, BEATEN = 0x20, 0x80                            # flags of a room
 GANON, FIRE = 0x04, 0x77                                  # ids of enemies
 ZELDA_AT = 0x58, 0x78
 
-FOUND, SAVED, CREDITS = 0x10, 0x38, 0x2A                  # music
+FOUND, SAVED, CREDITS = LAST_FANFARE, 0x38, 0x2A           # music
 
 CODE = f"""
 main:                       ; d = the object

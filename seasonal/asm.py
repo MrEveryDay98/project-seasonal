@@ -12,6 +12,7 @@ FIXED = {
     "rlca": 0x07, "rrca": 0x0F, "rla": 0x17, "rra": 0x1F, "jp hl": 0xE9,
     "ld a,(hl+)": 0x2A, "ld (hl+),a": 0x22, "ld a,(hl-)": 0x3A, "ld (hl-),a": 0x32,
     "ld a,(bc)": 0x0A, "ld (bc),a": 0x02, "ld a,(de)": 0x1A, "ld (de),a": 0x12,
+    "ldh a,(c)": 0xF2, "ldh (c),a": 0xE2,
 }
 
 

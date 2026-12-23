@@ -529,9 +529,16 @@ class Hero(Arena):
                      BY_SILVER: (BOW_ITEM, SILVER)}.get(WAY.get(n), ()):
             self.need(f"{name}: {ITEMS[need].name} for {kind.name}", self.has(need))
         ids = {kind.id} | {0x76: {0x77}}.get(kind.id, set())
-        self.shots = []
+        self.shots, k = [], self.here
         left = int("block" in self.levels.places[self.here])
-        self.need(f"{name}: {kind.name} beaten ({self.m[ENEMIES]} there)", fight(self, n, ids, left))
+        there = self.m[ENEMIES]
+        for _ in range(4):
+            won = fight(self, n, ids, left)
+            if self.here == k:
+                break
+            self.gb.tick(120, True)         # he stepped on the stairs, or was knocked down them
+            self.enter(*k)                  # nobody is left down there, but that is no victory
+        self.need(f"{name}: {kind.name} beaten ({there} there)", won and self.here == k)
         self.gb.tick(30, True)
         self.close_text()
 

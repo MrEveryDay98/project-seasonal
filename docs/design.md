@@ -381,10 +381,73 @@ save and go on, save and quit, no save, dying, copy, erase, one or both copies s
 - With the NES look, maps, collision and behaviour stay the same. Keep art separate from
   behaviour: same tile layout for either set, no graphics addresses buried in game logic.
 
+## Music and sounds (`seasonal/music.py`)
+
+`music.py` has the tables: which piece each of Seasons' sound numbers becomes with each
+setting. Everything is read from the ROMs when building.
+
+- **How a number is looked up.** `choose` (soundcode.py, bank $64) is called where the
+  engine's playSound (39:4BEA) reads the number. SOUND=1 is looked at first, for effects and
+  fanfares, then MUSIC. A number without an entry stays Seasons'. $FF (KEEP) means the piece of
+  the room (CC62). A looping piece that already plays is not started again: so the title
+  goes on where the story was, and a boss does not interrupt its level.
+- **After a change of the settings** call `refresh`: `ld e,$64`, `ld hl,` its address,
+  `call $008A`. The build gives the address as `ts.sound_labels["refresh"]`. It starts the
+  music again if it is another piece now, and does nothing otherwise. Sounds need nothing.
+- **Our kind of voice.** The engine's command $F1, unused in Seasons, now stands for: wait,
+  volume, pitch, or a tone with all its registers (soundcode.py has the format). Jumps, the end,
+  the volume of the music and borrowed channels are the engine's own. It takes less time in the
+  interrupt than Seasons' music does.
+- **NES** (`nessound.py`, `nesmusic.py`): a port of the NES driver gives volume, pitch and duty
+  of every frame. Envelopes of the chip follow the volumes to within a step. The triangle is
+  a waveform. Squares are a bit louder against it than on the NES, where they are weak.
+  The recorded sounds get a new waveform out of the recording in every frame. As on the
+  NES, caves are silent and bosses have the level's music (`bosses.py` then does not stop it).
+- **Ages** (`agesmusic.py`): the same engine, so tracks are copied and their jumps moved. Most
+  tracks are the same in both games; the table names only those that Seasons lacks.
+- **Awakening** (`awakening.py`): a port of its engine, whose register writes become voices.
+  Its channels can loop with different lengths, so every voice has its own jump. The ending
+  starts at its first note, 20 s into the original track.
+- Number $D6 is ours: the fanfare in the last level, $10 for everyone but the NES.
+- Space: banks $64 (code, tables) to $70 (with all four ROMs), $71 free; 00:3FD8-3FFF; WRAM
+  C085 (last music asked for) and C086 (our piece), which Seasons does not touch.
+- `tools/check_sound.py` compares the built ROM with the NES driver in a 6502 emulator. In
+  `tools/soundlab.py`, hooks must sit on the first byte of an instruction: PyBoy puts a
+  breakpoint there, and on an operand or a table that changes the program.
+
 ### Banks
 
 $5D settings; $64-$71 music and sounds; $72-$7F NES scenery; $44-$47, $49-$4B, $4D-$4F, $51, $53,
 $56, $57, $5A, $5E, $5F, $61-$63 NES sprites.
+
+## Zelda 1's sprites (`seasonal/nessprites.py`, `seasonal/nespictures.py`)
+
+With `look=nes` every sprite is the NES's. The NES's sprite table is 256 tiles, just the room
+that Seasons gives to its objects' sheets ($8000-$8FFF), so all of it is in video memory at
+once, one version for each level, and no sheet is loaded. Three things the table lacks lie in
+the other bank: the small heart, and the sword and the rod at a slant, turned from the
+upright ones when the ROM is built.
+
+`nespictures.py` says which NES tiles stand for which frame of which object. Only pictures are
+exchanged: the objects keep their code, timing and hit boxes. Our pictures are told from the
+game's by the two upper bits of their address. They name palettes by their NES rows; the
+eight palettes are the level's four rows, Link's with the blue and the red ring, and Ganon's
+two in level 9 (elsewhere the pushed block's). An object the table does not know is left out.
+
+The hooks, all of which ask `options.LOOK` first and else do what was there:
+
+| Where | What |
+|---|---|
+| 00:25CB, 00:2772, 00:28CF, 07:49CA (through 00:0020) | which picture a frame has |
+| 00:0E4D (through 00:3EDD) | drawing |
+| 00:0545 (through 00:3F64) | palettes |
+| 00:0ED2 (through 00:00E8) | no shadows and no grass around the feet |
+| 06:450C (through 06:78B6) | Link's pose |
+| 3F:4125, 3F:4307, 3F:445B (3F:714B), 02:512F (02:75BB) | tiles |
+
+Code and pictures are in bank $44, tiles in $45. No memory is used. The straight swords for a
+stab are frames 0, 2, 4 and 6 of item 05: up, right, down, left.
+`tools/check_sprites.py` compares every sprite on the screen with the table in the ROM.
 
 ## Next
 

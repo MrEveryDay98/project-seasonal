@@ -100,3 +100,6 @@ The cross-check runs the game's own layout routines in a 6502 emulator and
 compares every tile with the extractor.
 
 See [docs/design.md](docs/design.md) for decisions and next steps.
+
+Starting another project with NES or Game Boy Color ROMs? [docs/lessons.md](docs/lessons.md) has what
+this one taught: methods, tools, traps, and a checklist.

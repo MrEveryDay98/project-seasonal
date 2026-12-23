@@ -77,6 +77,10 @@ def join(*pictures, mode=0):
     return Picture(tuple(s for p in pictures for s in p.sprites), mode)
 
 
+def mirror(p):
+    return Picture(tuple(s._replace(x=-8 - s.x, look=s.look ^ X) for s in p.sprites), p.mode)
+
+
 def swaying(tile, look, mask=8):
     """The NES makes one picture do for two steps by turning it over."""
     return Timed(mask, pair(tile, look | X), pair(tile, look))
@@ -133,8 +137,7 @@ def _walks(shield):
     """Both steps of each direction, 0 without the magical shield, 1 with it."""
     front = (0x02, 0x06) if not shield else (0x80, 0x54)
     side = [pair(a, right=b) for a, b in ((0x00, front[0]), (0x04, front[1]))]
-    back = [pair(a, right=b) for a, b in ((0x00, front[0]), (0x04, front[1]))]
-    left = [Picture((Sprite(-8, -8, p.sprites[1].tile, X), Sprite(0, -8, p.sprites[0].tile, X))) for p in back]
+    left = [mirror(p) for p in side]
     face = 0x58 if not shield else 0x60
     other = 0x5A if not shield else 0x60
     down = [Picture((Sprite(-8, -8, face, 0), Sprite(0, -8, 0x0A, 0))),
@@ -230,10 +233,6 @@ def turning(up, right, down, left=None):
     """Two steps for each direction, in the order the game has them."""
     left = left or [mirror(p) for p in right]
     return [*up, *right, *down, *left]
-
-
-def mirror(p):
-    return Picture(tuple(s._replace(x=-8 - s.x, look=s.look ^ X) for s in p.sprites), p.mode)
 
 
 def steps(tile, look=OWN):
@@ -402,7 +401,8 @@ INTERACTIONS = {
     0x05: [cloud(THICK), cloud(THIN), cloud(WISPS)],
     0x06: [cloud(THIN), cloud(WISPS), cloud(WISPS), cloud(WISPS)],
     0x07: [spray(3), spray(8)],
-    0x14: ORIGINAL,
+    0x0F: [NOTHING] * 3,        # something falling down a hole, which the NES does not have
+    0x14: ORIGINAL,             # a pushed block or stone is a piece of the room
     0x15: Subids({0: [both(0x6C, LINK)], 1: [both(0x76, LINK)],
                   None: [pair(0x94, mode=CYCLE), pair(0x94, X, mode=CYCLE)]}),
     0x17: [KEY],

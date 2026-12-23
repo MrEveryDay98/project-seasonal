@@ -538,8 +538,6 @@ piece:
 """
 
 
-
-
 def install(gb, world, rooms=()):
     """`rooms`: (group, room, its monsters by their NES numbers), for those that have their
     colour by the room they are in."""

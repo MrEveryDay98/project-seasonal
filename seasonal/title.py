@@ -335,6 +335,9 @@ def write(gb, nes, bank, picture, falls, still, looks, sky, gold, glow, before="
         blocks[name], blocks["n_" + name] = at, len(data)
         at += len(data) + 15 & ~15
     ways_in = "jp load_first\n jp frame_first\n" if before else "jp load\n jp frame\n"
+    waves_shown = -(-(8 * H + 16 - (8 * falls[1] + 11)) // 16) if dusk else 4
+    if still[0] + 4 + 4 * waves_shown > 40:
+        raise ValueError("the title has more than 40 sprites")
     code, _ = assemble(ways_in + before + _code(glowing, len(tiles) > 256, [left for left, _ in dusk]), CODE, dict(
         ENGINE, **(FROM_BLACK if dusk else {}), **blocks, water=water_at, falls_x=8 * falls[0] + 8, wave_y=8 * falls[1] + 16 - 5,
         crest_y=8 * falls[1], first_wave=first_wave, first_crest=first_crest,
@@ -456,6 +459,10 @@ wave:
     ld a,(clock)
     add a,b
     and 63
+""" + ("""
+    cp 160-wave_y           ; below the screen: there is no room for more sprites
+    jr nc,next
+""" if dusk else "") + """
     ld c,first_wave         ; they grow on their way
     cp 7
     jr c,grown
@@ -467,6 +474,7 @@ grown:
     add a,wave_y
     ld b,a
     call row
+next:
     dec d
     jr nz,wave
 

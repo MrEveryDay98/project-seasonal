@@ -473,13 +473,15 @@ setting can change at any time and counts from the next screen on.
   capitals; names keep small ones, Seasons' with thicker strokes.
 - On the status bar Seasons changes the colours of a thing whose picture has a number below
   $86, so ours start there. An empty box clears its picture, or the last one would show
-  through colour 0 of the frame.
+  through colour 0 of the frame. The boxes have thin lines because a bomb
+  and its number leave no dot free between them.
 - **Map** (`nesmap.py`): a screen is one tile of eight by eight dots, each the commonest colour of
   its part of the screen, and grey until Link has been there. The levels have the NES's own
   sheet with its squares for rooms.
 - **Title, story, credits** (`nestitle.py`, banks $7D and $7E). The title is the NES's screen
-  with empty columns, a row of the frame and the cliffs at the sides left out. The leaves are
-  sprites as on the NES. The Triforce glows, and left alone the evening turns to night, both
+  with empty columns, a row of the frame and the cliffs at the sides left out. The leaves
+  and the middle of the sword, which passes before the Triforce, are sprites as on the NES.
+  With them there are 40, all there can be, so waves below the screen are left out. The Triforce glows, and left alone the evening turns to night, both
   with the colours and times of the NES's program. title.py and story.py do the moving
   for either look. "The End" is ours, for the NES has no picture for it.
 - Seasons' screen with the makers' names comes before the settings are read, and stays.

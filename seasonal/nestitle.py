@@ -30,8 +30,7 @@ COLOURS = bytes([0x3F, 0x00, 0x20, 0x36, 0x0F])
 SPRITES, SPRITE_COUNT = bytes([0x77, 0xCA, 0xC2, 0xD0]), 28
 GLOW = bytes([0x27, 0x37, 0x37])
 DELAYS, NIGHT = bytes([8, 8, 6, 5, 4]), 14    # there are 16 sets of colours before them
-LEAF = 1                                   # the leaves' colours among the sprites'
-WATER = 0xA0                               # sprites that move are not part of the picture
+LOOKS = {2: 1, 3: 0}                       # the leaves' colours and the sword's, there and here
 SIDE, OTHER_SIDE, ALONG, OTHER_ALONG, CORNER = 0xE2, 0xE3, 0xE4, 0xE5, 0xE6
 BRICK, OWNER, TRIFORCE = 0xFA, 0xFC, 0x6E  # tiles; the second is the sign for a copyright
 WALLS, THE_END = (0x0F, 0x30, 0x00, 0x12), "THE END"
@@ -72,18 +71,16 @@ def compose(nes, rom):
 
 
 def _leaves(nes, rom):
-    """The vines' corners and loose leaves, some of them before the letters: sprites, as on
-    the NES. Their pictures, and (y, x, tile, look) of each."""
+    """The vines' corners, loose leaves before the letters, and the middle of the sword before
+    the Triforce: sprites, as on the NES. Their pictures, and (y, x, tile, look) of each."""
     data = _find(rom, SPRITES, 4 * SPRITE_COUNT)
     art, out = {}, []
     for y, n, how, x in zip(*(data[i::4] for i in range(4))):
-        if n == WATER:
-            continue
         y += 1
         x -= 40 if x < 56 else 56 if x >= 200 else 48     # as the columns and rows moved
         y -= 40 if y < 48 else 48
         at = art.setdefault(n, 2 * len(art))
-        out.append((y, x, at, LEAF | how >> 1 & 0x60))    # the NES flips one bit higher
+        out.append((y, x, at, LOOKS[how & 3] | how >> 1 & 0x60))      # the NES flips one bit higher
     return b"".join(nes.sprite(n) for n in art), out
 
 

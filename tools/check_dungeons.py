@@ -1,0 +1,278 @@
+"""Check the nine levels in the built ROM against the NES maps.
+
+    python tools/check_dungeons.py nes.nes build/seasonal.gbc [pictures.png] [--level N]
+
+Enters every room, compares its walls, doors and floor with the NES room, walks
+through every open door, takes every item and uses every staircase; then plays
+Level 1 from its door on the overworld to its piece of the Triforce. Monsters are
+removed instead of fought. Runs on all processors. Exits non-zero if a check fails.
+"""
+import multiprocessing
+import os
+import sys
+
+sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
+from playtest import COLLISION, HEALTH, ITEM_B, TEXT_ACTIVE, Game  # noqa: E402
+from seasonal.dungeons import (CELLAR_ITEM_AT, DOOR_AT, LADDERS, NOTHING, SIDES, STEP, TRIFORCE,  # noqa: E402
+                               Levels, fit)
+from seasonal.nesrom import NesRom  # noqa: E402
+from seasonal.world import World  # noqa: E402
+
+BUTTON = dict(N="up", E="right", S="down", W="left")
+NEAR = dict(N=(0x1C, 0x78), E=(0x58, 0xD8), S=(0x90, 0x78), W=(0x58, 0x18))
+ENEMIES = 0xCC30
+SOLID = {0xB0, 0x94, 0xB4, 0xF4}           # first tile of blocks, statues and water
+PARTS = 8                                  # processes for the rooms
+
+
+class Dungeon(Game):
+    def __init__(self, rom, levels):
+        super().__init__(rom)
+        self.levels, self.failures, self.seen = levels, [], 0
+        self.new_game()
+
+    def check(self, what, ok):
+        self.seen += 1
+        if not ok:
+            self.failures.append(f"{what} (at {self.state[0]}:{self.state[1]:02x}, "
+                                 f"{self.state[2]:02x},{self.state[3]:02x})")
+        return ok
+
+    def enter(self, group, room):
+        """Appear in a room, away from its stairs and from anyone who talks."""
+        position = 0x57
+        if (key := (group, room)) in self.levels.layouts and key in self.levels.rooms:
+            grid = self.levels.layouts[key]
+            position = min((p for p in range(0x11, 0x9E) if p & 15 in range(1, 14) and grid[p] == 0xA0),
+                           key=lambda p: abs((p >> 4) - 8) + abs((p & 15) - 7))
+        for i, v in enumerate((0x80 | group, room, 0, position, 3)):
+            self.gb.memory[0xCC63 + i] = v
+        self.gb.tick(110, True)
+
+    def clear(self, wait=80):
+        """Take the monsters away and let the room notice."""
+        m = self.gb.memory
+        for a in range(0xD080, 0xE080, 0x100):
+            for i in range(0x40):
+                m[a + i] = 0
+        m[ENEMIES] = 0
+        self.gb.tick(wait, True)
+
+    def close_text(self):
+        for _ in range(15):
+            if not self.gb.memory[TEXT_ACTIVE]:
+                return
+            self.gb.tick(30, True)
+            self.press("a", wait=15)
+
+    def go(self, side, hold=50):
+        self.heal()
+        self.place(*NEAR[side])
+        self.press(BUTTON[side], hold=hold, wait=50)
+
+    def flags(self):
+        return self.gb.memory[0xC500 + (self.state[0] & ~2) * 0x100 + self.state[1]]
+
+    def take_item(self, key):
+        self.clear()
+        self.heal()
+        self.place(*self.levels.item_at(key))
+        self.gb.tick(40, True)
+        self.close_text()
+        return bool(self.flags() & 0x20)
+
+
+def check_room(g, key):
+    levels, m = g.levels, g.gb.memory
+    room, start = levels.rooms[key], key in levels.start.values()
+    name = f"Level {levels.level_of[key]} room {room['room']:02x}"
+    g.enter(*key)
+    if not g.check(f"{name}: can be entered", g.state[:2] == key):
+        return
+    # Walls and doors. Shutters may have opened already.
+    for n, side in enumerate(SIDES):
+        x, y = DOOR_AT[side]
+        kind, tile = levels.doors_of(key)[side], m[0xCF00 + y * 16 + x]
+        want = dict(open={0xA0}, wall={0xB0 + n}, bombable={0x30 + n}, key={0x70 + n},
+                    shutter={0x78 + n, 0xA0})
+        want["key 2"] = want["key"]
+        if not (start and side == "S"):
+            g.check(f"{name}: {kind} {side} is tile {tile:02x}", tile in want[kind])
+    # The floor: every NES square, wherever it went.
+    xs, ys = fit(room["grid"])
+    skip = {(6, 8), (7, 8), (8, 8), (6, 9), (7, 9), (8, 9)} if start else set()
+    skip.add(levels.places[key].get("block"))
+    for j, y in enumerate(ys, 1):
+        for i, x in enumerate(xs, 1):
+            if (i, j) not in skip and m[0xCF00 + j * 16 + i] not in (8, 9):      # torches
+                solid = m[COLLISION + j * 16 + i] in (0x0F, 0x10)
+                g.check(f"{name}: square {i},{j}", solid == (room["grid"][y][x][0] in SOLID))
+    g.close_text()
+    if room["item"] not in (NOTHING, TRIFORCE):
+        g.check(f"{name}: item {room['item']:02x}", g.take_item(key))
+    for side in SIDES:
+        if room["doors"][side] != "open" or start and side == "S":
+            continue
+        g.enter(*key)
+        g.close_text()
+        g.clear(5)
+        g.go(side)
+        g.check(f"{name}: walk {side}", g.state[:2] == (key[0], key[1] + STEP[side]))
+        g.close_text()
+
+
+def check_cellar(g, key):
+    """Down the stairs, along, and up the other ladder."""
+    levels, cellar = g.levels, g.levels.cellars[key]
+    name = f"Level {levels.level_of[key]} cellar {cellar['room']:02x}"
+    ends = [cellar["left"]] if cellar["cellar"] else [cellar["left"], cellar["right"]]
+    for i, room in enumerate(ends):
+        above = key[0], room | 0x80
+        x, y = levels.places[above]["stairs"][0]
+        g.gb.memory[0xC500 + above[0] * 0x100 + above[1]] |= 0x80      # the stairs are out
+        g.enter(*above)
+        g.close_text()
+        g.clear(20)
+        g.place(y * 16 + 8, x * 16 + 8)
+        g.gb.tick(170, True)
+        if not g.check(f"{name}: the stairs of {room:02x} lead down", g.state[:2] == (key[0] + 2, key[1])):
+            continue
+        if cellar["cellar"]:
+            g.place(*CELLAR_ITEM_AT)
+            g.gb.tick(60, True)
+            g.close_text()
+            g.check(f"{name}: item {cellar['item']:02x}", g.flags() & 0x20)
+        out = len(ends) - 1 - i
+        g.place(0x28, LADDERS[out] * 16 + 8)
+        g.press("up", hold=70, wait=170)
+        g.check(f"{name}: up the ladder to {ends[out]:02x}", g.state[:2] == (key[0], ends[out] | 0x80))
+
+
+def check_rooms(args):
+    nes, rom, part, level = args
+    levels = Levels(World(NesRom.load(nes)))
+    keys = [k for k in (*levels.rooms, *levels.cellars) if level in (None, levels.level_of[k])]
+    g = Dungeon(rom, levels)
+    for key in keys[part::PARTS]:
+        g.heal()
+        (check_cellar if key in levels.cellars else check_room)(g, key)
+    g.close()
+    return g.failures, g.seen
+
+
+def play_level_1(args):
+    """The whole of Level 1 in the order the NES asks for it."""
+    nes, rom, picture = args
+    levels = Levels(World(NesRom.load(nes)))
+    g = Dungeon(rom, levels)
+    m = g.gb.memory
+
+    def at(room):
+        return g.state[:2] == (4, 0x80 | room)
+
+    def go(side, room, why=""):
+        g.go(side, 80)
+        g.close_text()
+        g.check(f"Level 1: {side} into {room:02x} {why}", at(room))
+
+    def item(room):
+        g.check(f"Level 1: the item of {room:02x}", g.take_item((4, 0x80 | room)))
+
+    screen, (x, y), _ = levels.doors[1]
+    g.warp(screen)
+    g.shot()
+    g.place(y * 16 + 0x1C, x * 16 + 8)
+    g.press("up", hold=40, wait=150)
+    g.shot()
+    g.check("Level 1: its door leads in", at(0x73))
+    g.check("Level 1: its name is shown", m[TEXT_ACTIVE])
+    g.close_text()
+    g.check("Level 1: death returns here", tuple(m[0xC62B:0xC62D]) == (4, 0xF3))
+    g.go("N", 60)
+    g.close_text()
+    g.check("Level 1: the first door is locked", at(0x73))
+    go("W", 0x72)
+    g.shot()
+    item(0x72)
+    go("E", 0x73)
+    go("E", 0x74)
+    item(0x74)
+    go("W", 0x73)
+    go("N", 0x63, "with a key")
+    go("N", 0x53)
+    g.go("N", 60)
+    g.close_text()
+    g.check("Level 1: a cracked wall holds", at(0x53))
+    g.shot()
+    item(0x53)
+    m[0xC692] |= 8                     # a bomb for the wall
+    m[0xC6AA] = m[0xC6AB] = 8
+    m[ITEM_B] = 3
+    g.place(0x14, 0x78)
+    m[0xD008] = 0
+    g.press("b", wait=16)
+    g.press("b", wait=20)
+    g.place(0x68, 0x78)
+    g.gb.tick(130, True)
+    go("N", 0x43, "through the bombed wall")
+    item(0x43)
+    go("W", 0x42)
+    g.go("W", 60)
+    g.check("Level 1: the shutter holds", at(0x42))
+    g.clear()
+    x, y = levels.places[4, 0xC2]["block"]
+    g.place(y * 16 + 8, x * 16 + 24)
+    g.press("left", hold=70, wait=90)
+    g.shot()
+    g.go("W", 80)
+    g.check("Level 1: pushing the block opens it", at(0x41))
+    g.gb.tick(60, True)
+    g.shot()
+    g.check("Level 1: the old man speaks", m[TEXT_ACTIVE])
+    g.close_text()
+    go("E", 0x42)
+    go("E", 0x43)
+    go("E", 0x44, "with a key")
+    item(0x44)
+    go("E", 0x45)
+    item(0x45)
+    go("N", 0x35, "with a key")
+    g.shot()
+    g.clear()
+    hearts = m[HEALTH + 1]
+    item(0x35)
+    g.check("Level 1: one more heart", m[HEALTH + 1] == hearts + 4)
+    go("E", 0x36)
+    g.shot()
+    g.place(0x70, 0x78)
+    g.press("up", hold=30, wait=100)
+    g.close_text()
+    g.shot()
+    g.gb.tick(450, True)
+    g.shot()
+    g.check("Level 1: the Triforce leads out", g.state[:2] == (4, screen))
+    if picture:
+        g.save_shots(picture)
+    g.close()
+    return g.failures, g.seen
+
+
+def main():
+    args, level = sys.argv[1:], None
+    if "--level" in args:
+        i = args.index("--level")
+        level = int(args[i + 1])
+        del args[i:i + 2]
+    nes, rom, picture = args[0], args[1], args[2] if len(args) > 2 else None
+    with multiprocessing.Pool() as pool:
+        run = pool.apply_async(play_level_1, ((nes, rom, picture),))
+        results = pool.map(check_rooms, [(nes, rom, p, level) for p in range(PARTS)], 1)
+        results.append(run.get())
+    failures = [f for r in results for f in r[0]]
+    print("\n".join("FAIL  " + f for f in failures))
+    print(f"{sum(r[1] for r in results) - len(failures)} checks passed, {len(failures)} failed")
+    sys.exit(bool(failures))
+
+
+if __name__ == "__main__":
+    main()

@@ -92,7 +92,12 @@ def place(xs, ys, x, y):
     return col + 1, row + 1
 
 
-def room_layout(room, start=False):
+def person(room):
+    """The number of the old man or the hungry Goriya in a room, if there is one."""
+    return next((m for m in room["monsters"] if m == 0x36 or 0x4B <= m <= 0x52), None)
+
+
+def room_layout(room, doors, start=False):
     """The 15x11 squares of a room, and where its movable things go."""
     xs, ys = fit(room["grid"])
     out = [bytearray(16) for _ in range(ROWS)]
@@ -103,7 +108,7 @@ def room_layout(room, start=False):
         for i, x in enumerate(xs, 1):
             out[j][i] = SQUARES[room["grid"][y][x][0]]
     for n, side in enumerate(SIDES):
-        kind, (x, y) = room["doors"][side], DOOR_AT[side]
+        kind, (x, y) = doors[side], DOOR_AT[side]
         if kind == "wall":
             continue
         out[y][x] = (FLOOR if kind == "open" else CRACKED + n if kind == "bombable"
@@ -123,6 +128,10 @@ def room_layout(room, start=False):
         for y, row in ((8, (0xE0, 0xE1, 0xE2)), (9, (0xE3, 0xE4, 0xE5)), (10, (0xE6, 0, 0xE6))):
             out[y][6:9] = bytes(row)
         out[10][7] = 0xE4
+    elif person(room):
+        for x in (4, 10):
+            if out[4][x] == FLOOR:
+                out[4][x] = FIRE
     elif room["dark"]:
         for x, y in ((1, 1), (13, 1), (1, 9), (13, 9)):
             if out[y][x] == FLOOR:
@@ -180,7 +189,7 @@ class Levels:
         self.start = {n: (group_of(n), 0x80 | world.levels[n][0x2F]) for n in range(1, 10)}
         self.layouts, self.places = {}, {}
         for key, room in self.rooms.items():
-            grid, self.places[key] = room_layout(room, key in self.start.values())
+            grid, self.places[key] = room_layout(room, self.doors_of(key), key in self.start.values())
             self.layouts[key] = b"".join(bytes(row) for row in grid)
         for key, room in self.cellars.items():
             self.layouts[key] = picture(CELLAR if room["cellar"] else PASSAGE)
@@ -189,6 +198,14 @@ class Levels:
     def _entrances(self):
         """Level -> (overworld room, square of the door, square where Link comes out)."""
         return {e[0]: (r, e[2], e[3]) for r, e in entrances(self.world).items() if e[0] < 0x10}
+
+    def doors_of(self, key):
+        """The kind of door on each side. The way past someone who wants something is
+        a shutter that he opens, since our rooms do not hold Link back below him."""
+        doors = dict(self.rooms[key]["doors"])
+        if 0x36 in self.rooms[key]["monsters"]:
+            doors["N"] = "shutter"
+        return doors
 
     def item_at(self, key):
         """(y, x) in pixels of a room's item."""
@@ -368,12 +385,18 @@ def _room_objects(levels, key, keeper):
             if room["doors"][side] == "shutter":
                 x, y = DOOR_AT[side]
                 out += interaction(DOOR, 8 + n, y << 4 | x, 0)
+    if keeper.guards(level, room):
+        for n, side in enumerate(SIDES):
+            if levels.doors_of(key)[side] == "shutter":
+                x, y = DOOR_AT[side]
+                out += interaction(DOOR, 4 + n, y << 4 | x, 0)
     if trigger == BLOCK_STAIRS:
         out += interaction(DUNGEON_STUFF, 4, 0, 0)
     if room["item"] != NOTHING:
         out += interaction(KEEPER, keeper.item(room["item"], trigger in {3, 7}), *levels.item_at(key))
-    out += keeper.person(level, room)
-    return out
+        if room["item"] == TRIFORCE:
+            out += interaction(KEEPER, EXIT, 0, 0)
+    return out + keeper.person(level, room)
 
 
 def _monsters(room):
@@ -601,6 +624,9 @@ stays:
     ld b,(hl)               ; borrow the looks of someone else
     inc hl
     ld c,(hl)
+    ld e,$73
+    ld a,b
+    ld (de),a
     ld h,d
     ld l,$41
     ld (hl),b
@@ -660,8 +686,17 @@ speak:
     ld c,a
     ld b,${Texts.GROUP:x}
     call $184B              ; showText
-look:
-    jp $2646                ; npcFaceLinkAndAnimate
+look:                       ; his animations go by his id too
+    ld h,d
+    ld l,$41
+    ld e,$73
+    ld a,(de)
+    ld (hl),a
+    push hl
+    call $2646              ; npcFaceLinkAndAnimate
+    pop hl
+    ld (hl),${KEEPER:x}
+    ret
 feed:
     ld a,${BAIT:x}
     call $1717              ; checkTreasureObtained
@@ -713,9 +748,12 @@ class Keeper:
     def item(self, number, when_clear=False):
         return number | WHEN_CLEAR * when_clear
 
+    def guards(self, level, room):
+        return 0x36 in room["monsters"] or level == 9 and 0x4B in room["monsters"]
+
     def person(self, level, room):
         """The object for a room's old man, or nothing."""
-        n = next((m for m in room["monsters"] if m == 0x36 or 0x4B <= m <= 0x52), None)
+        n = person(room)
         if n is None:
             return b""
         kind, look = HINT, OLD_MAN
@@ -735,8 +773,9 @@ class Keeper:
         return interaction(KEEPER, PERSON | self.people.index(entry), *PERSON_AT)
 
     def write(self):
-        table = {n: (i.treasure, i.subid if hasattr(items, "install") else STAND_IN.get(n, 0))
-                 for n, i in items.ITEMS.items()}
+        table = {n: (i.treasure, i.subid) for n, i in items.ITEMS.items()}
+        if not hasattr(items, "install"):
+            table = self._stand_ins()
         treasures = b"".join(bytes(table.get(n, (0, 0))) for n in range(0x40))
         out = b"\0\0" + b"".join(bytes([self.doors[n][0], self.doors[n][2][1] << 4 | self.doors[n][2][0]])
                                  for n in range(1, 10))
@@ -749,6 +788,9 @@ class Keeper:
         stub, _ = assemble(f"ld hl,$4000\n ld e,${CODE_BANK:x}\n jp $008A", 0x52D4)
         self.gb.write(8, 0x52D4, stub)
 
-
-# Seasons' own objects for the treasures, until ours are installed
-STAND_IN = {KEY: 1, HEART: 0, 0x16: 0, 0x17: 0}
+    def _stand_ins(self):
+        """Plain objects for the treasures, for as long as items.py installs none."""
+        for n, item in items.ITEMS.items():
+            self.gb.write(0x15, 0x5129 + 4 * item.treasure, bytes([
+                0x08 | item.grab, item.param, 0xFF, item.picture if item.picture < 0x60 else 0x43]))
+        return {n: (i.treasure, 0) for n, i in items.ITEMS.items()}

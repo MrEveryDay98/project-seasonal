@@ -160,7 +160,7 @@ class World:
     def person_text(self, level, person):
         """What an old man in a level says; `person` is his monster number."""
         table = {1: 0x8A1B, 2: 0x8A1B, 5: 0x8A1B, 7: 0x8A1B, 9: 0x8A80}.get(level, 0x8A61)
-        return self._line(self.rom.read(1, table + person - 0x4B, 1)[0] & 0x3F)
+        return self._line(self.rom.read(1, table + person - 0x4B, 1)[0])
 
     def hungry_text(self):
         return self._line(0x24)
@@ -171,7 +171,7 @@ class World:
             text += TEXT_CHARS[c & 0x3F] + (" " if c & 0xC0 else "")
             if c & 0xC0 == 0xC0:           # the top bits mark the end of a line
                 return " ".join(text.split())
-        raise ValueError(f"no end to the text of cave {cave:02x}")
+        raise ValueError(f"no end to text {selector:02x}")
 
     def entrance(self, room):
         """How a screen's cave or level is entered in the first quest, or None:

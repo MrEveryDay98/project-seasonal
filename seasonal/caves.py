@@ -11,7 +11,7 @@ they say, sell and charge is read from the NES ROM.
 import re
 import textwrap
 
-from . import items
+from . import items, shield
 from .asm import assemble
 from .items import ITEMS
 from .tileset import DOORS, DROP, FIRST_CAVE, ROWS, STAIRS as OPENED_STAIRS, compress_layouts
@@ -671,7 +671,9 @@ class Cast:
         if item not in (BOMBS, KEY):
             # A red potion is two doses, so only the second one fills Link's bag.
             has = items.SECOND_DOSE if item == RED_POTION else i.treasure
-            sell = [0xDF, has, "owned", *sell,
+            # Link always has a shield: what counts is whether it is the magical one.
+            has = [0xCB, *ptr(shield.LEVEL), i.subid] if has == items.SHIELD else [0xDF, has]
+            sell = [*has, "owned", *sell,
                     "owned:", 0x98, self.line(b"You have one\x01already."), 0xF0, "goto done"]
         return self.priced(slot, price, i.picture, i.name.encode(), sell, before)
 

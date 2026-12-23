@@ -537,7 +537,7 @@ def saving(roms):
     g.go(FIELD)
     kept("everything")
     g.press("start", wait=90)
-    for _ in range(3):
+    for _ in range(2):
         g.shot()
         g.press("select", wait=60)
     g.press("start", wait=90)

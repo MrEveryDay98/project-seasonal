@@ -54,6 +54,10 @@ Add `--quest 2` for the second quest.
     python tools/dungeon_map.py build/seasonal.gbc 1 level1.png   # a picture of a whole level
     python tools/check_map.py build/seasonal.gbc      # the same
     python tools/check_title.py build/seasonal.gbc    # the title screen
+    python tools/check_options.py build/seasonal.gbc  # the settings
+    python tools/check_shield.py build/seasonal.gbc   # what the shield stops, and from where
+    python tools/check_saves.py build/seasonal.gbc    # saved games, with the power turned off
+    python tools/world_map.py path/to/nes.nes build/seasonal.gbc world.png   # the overworld with its monsters
     python tools/check_rooms.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc
 
 `playtest.py` starts a new game, gets the sword and walks between rooms; `check_rooms.py`

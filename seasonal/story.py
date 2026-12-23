@@ -6,11 +6,13 @@ that later releases of the game have. The Game Boy has one background and it is 
 the words are drawn into the sky, line by line: when a line moves up a dot, the two rows
 of tiles it touches are put together again from the empty sky and the letters.
 """
+from . import options
 from .art import decompress
 from .asm import assemble
 from .title import _color, _dots, _rows, _tile, _word
 
 BANK, CODE, DATA = 0x5C, 0x4000, 0x4400
+NES_BANK = 0x7D                            # nestitle.py: the same in the NES look
 W, H = 20, 18
 SCENE, COLORS = 0x9B, 0x41F8               # Seasons' number for its picture; its colours, in bank $16
 MORE_SKY = 3                               # rows more than Seasons shows
@@ -113,31 +115,42 @@ def letters(rom):
 
 def install(gb, rom):
     rows, attrs, free = compose(gb)
-    shapes, lines = letters(rom)
     raw = gb.read(0x16, COLORS, 64)
     colors = b"".join(b"".join(map(_word, SKIES[p])) if p in SKIES else raw[8 * p:8 * p + 8] for p in range(8))
+    write(gb, rom, BANK, rows, range(H), attrs, free, colors, f"""
+    ld a,({options.LOOK})
+    or a
+    ld e,{NES_BANK}
+    ld hl,{CODE}
+    jp nz,$008A
+""")
+    hook, _ = assemble(f"ld e,{BANK}\n ld hl,{CODE}\n jp $008A", 0x4E98)
+    gb.write(3, 0x4E98, hook, expect=b"\xFA\xE7\xC2\xC7")
+
+
+def write(gb, rom, bank, rows, order, attrs, free, colors, before="", fade_in=0x315C, fade_out=0x3144):
+    """`rows` of tiles, the sky first; `order`: which of them each row of the screen shows."""
+    shapes, lines = letters(rom)
     split = SKY - HILLS                    # rows from here on are in the other bank
-    numbers = [((y if y < split else y - split) * W + x) & 0xFF ^ 0x80 for y in range(H) for x in range(W)]
+    numbers = [((y if y < split else y - split) * W + x) & 0xFF ^ 0x80 for y in order for x in range(W)]
     blocks, at = {}, DATA
     for name, data in dict(shapes=shapes.ljust(512, b"\0"), free=free, colors=colors, lines=lines,
                            map0=_rows(numbers), map1=_rows(attrs),
                            sky=b"".join(rows[:split]), land=b"".join(rows[split:])).items():
-        gb.write(BANK, at, data)
+        gb.write_new(bank, at, data)
         blocks[name], blocks["n_" + name] = at, len(data)
         at += len(data) + 15 & ~15
     # where each row of sky is in video memory; the lowest bit is the bank
     starts = [0x8800 + 320 * y if y < split else 0x8800 + 320 * (y - split) | 1 for y in range(SKY)]
     bottom = 8 * SKY
     end = FRAMES * (bottom + 16 * len(STORY) - 7)              # the last line is gone
-    code, _ = assemble(CODE_TEXT + "drawn_at: dw drawn\nstarts:\n" + "\n".join(f"dw {v}" for v in starts), CODE, dict(
+    code, _ = assemble(before + CODE_TEXT + "drawn_at: dw drawn\nstarts:\n" + "\n".join(f"dw {v}" for v in starts), CODE, dict(
         blocks, shapes_page=blocks["shapes"] >> 8, bottom=bottom, sky_rows=SKY, split=split,
-        n_lines_of=len(STORY), music=MUSIC, own_bank=BANK,
+        n_lines_of=len(STORY), music=MUSIC, own_bank=bank, fade_in=fade_in, fade_out=fade_out,
         free_page=blocks["free"] >> 8, end_high=end >> 8, end_low=end & 0xFF, above=0x10000 - bottom - 16))
     if CODE + len(code) > DATA:
         raise ValueError("the story's code is too long")
-    gb.write(BANK, CODE, code)
-    hook, _ = assemble(f"ld e,{BANK}\n ld hl,{CODE}\n jp $008A", 0x4E98)
-    gb.write(3, 0x4E98, hook, expect=b"\xFA\xE7\xC2\xC7")
+    gb.write_new(bank, CODE, code)
 
 
 CODE_TEXT = """
@@ -197,7 +210,7 @@ load:
     ld a,music
     call $0C74
     ld a,3
-    call $315C              ; fade in slowly
+    call fade_in            ; slowly
 next:
     ld hl,$C2E7
     inc (hl)
@@ -221,7 +234,7 @@ same:
     ld a,l
     cp end_low
     jr c,going
-    call $3144              ; fade out
+    call fade_out
     jr next
 going:
     ld a,l                  ; two lines each frame; lines eight apart are never both seen

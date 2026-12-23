@@ -17,7 +17,7 @@ from .nescolors import words
 
 FRONT = 0x72                              # headers for graphics and palettes
 ROOMS = {(4, 0): 0x73, (4, 1): 0x74, (5, 0): 0x75, (5, 1): 0x76}      # group, upper half
-STORE, STORE_END = 0x77, 0x7F             # tiles and screens; the bank after them has the letters
+STORE, STORE_END = 0x77, 0x7D             # tiles and screens; after them story, title, letters
 OWN = 0xC0                                # headers from here on are not in the game's tables
 AT4 = 0x7E02                              # a free place in bank 4
 FOUND = 0xCEC0                            # eight bytes the game uses while it draws a square
@@ -685,9 +685,10 @@ def _list(places, follow):
 
 
 def install(gb, world, ts, levels):
-    from . import nesmenus, nesrooms
+    from . import nesmenus, nesrooms, nestitle
     look = Look(gb)
     nesrooms.install(look, world, ts, levels)
     nesmenus.install(look, world)
+    nestitle.install(gb, world.rom)
     look.write()
     return look

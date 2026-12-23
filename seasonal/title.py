@@ -6,13 +6,14 @@ name, the cliffs and the water are Seasons'; the vines, the sword, the foam and 
 words are from the NES game. The picture is put together here from the user's ROMs and
 packed into tiles, so to change its layout change `compose()`.
 """
-from . import finish
+from . import finish, options
 from .art import Sheet, decompress
 from .asm import assemble
 from .sprites import from_nes
 from .tileset import SHEETS
 
 BANK, CODE, DATA = 0x5B, 0x4000, 0x4400
+NES_BANK = 0x7E                            # nestitle.py: the same in the NES look
 W, H = 20, 18                              # the screen in tiles
 
 SKY, WHITE, BLACK = (31, 23, 20), (31, 31, 29), (0, 0, 0)
@@ -38,7 +39,8 @@ LEAVES = [(0xD2, 120, 5), (0xD4, 128, 5), (0xD6, 40, 0), (0xD6, 98, 0), (0xD2, 1
           (0xD6, 4, 30), (0xD4, 90, 64), (0xD6, 66, 64), (0xD2, 41, 64)]
 
 ENGINE = dict(copy=0x0472, clear_oam=0x047B, dma=0x0566, sprites=0x0D3A, fade_in=0x3171,
-              fading=0xC4AB, clock=0xCBB7, palettes=0xDE80, dirty=0xFFA4)
+              fading=0xC4AB, clock=0xCBB7, palettes=0xDE80, dirty=0xFFA4, intro=0xC2E7, left=0xCBB3)
+FROM_BLACK = dict(fade_in=0x31BE)
 
 
 # --- what the ROMs have -------------------------------------------------------
@@ -262,47 +264,12 @@ def sword(nes):
 
 def install(gb, rom):
     nes = NesTitle(rom)
-    picture, water = compose(nes, gb)
-    tiles, numbers, attrs, palettes = pack(picture)
-    tip, blade, hilt = sword(nes)
-    waves = [b"".join(nes.sprite(n + 8 * shape) for n in (0xB2, 0xB4, 0xB6, 0xB8)) for shape in range(3)]
-    crests = [b"".join(nes.sprite(n + 8 * frame) for n in (0xA2, 0xA4, 0xA6, 0xA8)) for frame in range(2)]
-    objects = tip + blade + hilt + b"".join(waves + crests)
-    first_wave, first_crest = 12, 12 + 24
-
-    # The water's square is redrawn in place, each time one line lower
-    pal = next(attrs[i] & 7 for i in [FALLS[1] * W + FALLS[0]])
-    lines = [[palettes[pal].index(c) for c in row] for row in
-             [r[8 * FALLS[0]:8 * FALLS[0] + 8] for r in picture.dots[8 * FALLS[1]:8 * FALLS[1] + 8]]]
-    flow = b"".join(_tile(lines[-step % 8:] + lines[:-step % 8]) for step in range(8))
-    n, a = numbers[FALLS[1] * W + FALLS[0]], attrs[FALLS[1] * W + FALLS[0]]
-    water_at = (0x8000 if n & 0x80 else 0x9000) + 16 * n | a >> 3
-
+    picture, _ = compose(nes, gb)
     x, y = SWORD_AT
     still = [(y, at, min(2 * i, 4), 1) for i, at in enumerate(range(x, HILT_AT, 8))]
     still += [(y, HILT_AT + 8 * i, 6 + 2 * i, 2) for i in range(3)]
-    still = bytes([len(still)]) + b"".join(bytes([y + 16, x + 8, tile, look]) for y, x, tile, look in still)
-    glowing = [ENGINE["palettes"] + 8 * i + 2 * p.index(GOLD) for i, p in enumerate(palettes) if GOLD in p]
-    colors = b"".join(_word(c) for p in palettes for c in (p + [BLACK] * 4)[:4]).ljust(64, b"\0")
-    for look in (FOAM, STEEL, HILT):
-        colors += b"".join(_word(c) for c in (SKY, *look))
-
-    blocks, at = {}, DATA
-    for name, data in dict(flow=flow, colors=colors.ljust(128, b"\0"), still=still,
-                           glow=b"".join(_word(c) for c in GLOW),
-                           map0=_rows(numbers), map1=_rows(attrs), objects=objects,
-                           tiles0=b"".join(tiles[:256]), tiles1=b"".join(tiles[256:])).items():
-        gb.write(BANK, at, data)
-        blocks[name], blocks["n_" + name] = at, len(data)
-        at += len(data) + 15 & ~15
-    code, labels = assemble(_code(glowing, len(tiles) > 256), CODE, dict(
-        ENGINE, **blocks, water=water_at, falls_x=8 * FALLS[0] + 8, wave_y=8 * FALLS[1] + 16 - 5,
-        crest_y=8 * FALLS[1], first_wave=first_wave, first_crest=first_crest,
-        flow_page=blocks["flow"] >> 8, glow_page=blocks["glow"] >> 8, glow_low=blocks["glow"] & 0xFF,
-        own_bank=BANK, oam_tail=0x9D))
-    if CODE + len(code) > DATA:
-        raise ValueError("the title's code is too long")
-    gb.write(BANK, CODE, code)
+    write(gb, nes, BANK, picture, FALLS, still, (FOAM, STEEL, HILT), SKY, GOLD, GLOW, _elsewhere())
+    labels = {"load": CODE, "frame": CODE + 3}
 
     def call(address, size, how):
         code, _ = assemble(f"ld e,{BANK}\n ld hl,{labels[how[1]]}\n {how[0]} $008A", address)
@@ -312,6 +279,70 @@ def install(gb, rom):
     gb.write(3, 0x4D8E, call(0x4D8E, 21, ("jp", "frame")), expect=b"\xCD\x7B\x04\x21\x1C\x4E\xCD\x3A\x0D")
     # Seasons' own title comes into view at the end of the intro: straight on to ours
     gb.write(3, 0x5241, b"\xC3\x03\x4D", expect=b"\xCD\xC1\x02")
+
+
+def _elsewhere():
+    """The two ways in, with a look at the setting before each."""
+    return "".join(f"""
+{name}_first:
+    ld a,({options.LOOK})
+    or a
+    jp z,{name}
+    ld e,{NES_BANK}
+    ld hl,{CODE + 3 * i}
+    jp $008A
+""" for i, name in enumerate(("load", "frame")))
+
+
+def write(gb, nes, bank, picture, falls, still, looks, sky, gold, glow, before="",
+          art=None, dusk=()):
+    """A title: its picture, where the water comes down and how wide, sprites that stay
+    (y, x, tile, palette), the sprites' colours, and which colour goes through `glow`. `art`
+    has the pictures of the sprites that stay. `dusk` is what becomes of the colours when
+    nobody comes: pairs of the frames that are left and what each colour then is; with it
+    the picture comes from black and goes to black."""
+    tiles, numbers, attrs, palettes = pack(picture)
+    tip, blade, hilt = sword(nes)
+    waves = [b"".join(nes.sprite(n + 8 * shape) for n in (0xB2, 0xB4, 0xB6, 0xB8)) for shape in range(3)]
+    crests = [b"".join(nes.sprite(n + 8 * frame) for n in (0xA2, 0xA4, 0xA6, 0xA8)) for frame in range(2)]
+    art = art or tip + blade + hilt
+    objects = art + b"".join(waves + crests)
+    first_wave = len(art) // 16
+    first_crest = first_wave + 24
+
+    # The water's square is redrawn in place, each time one line lower
+    pal = attrs[falls[1] * W + falls[0]] & 7
+    lines = [[palettes[pal].index(c) for c in row] for row in
+             [r[8 * falls[0]:8 * falls[0] + 8] for r in picture.dots[8 * falls[1]:8 * falls[1] + 8]]]
+    flow = b"".join(_tile(lines[-step % 8:] + lines[:-step % 8]) for step in range(8))
+    n, a = numbers[falls[1] * W + falls[0]], attrs[falls[1] * W + falls[0]]
+    water_at = (0x8000 if n & 0x80 else 0x9000) + 16 * n | a >> 3
+
+    still = bytes([len(still)]) + b"".join(bytes([y + 16, x + 8, tile, look]) for y, x, tile, look in still)
+    glowing = [ENGINE["palettes"] + 8 * i + 2 * p.index(gold) for i, p in enumerate(palettes) if gold in p]
+
+    def all_colors(now=lambda c: c):
+        data = b"".join(_word(now(c)) for p in palettes for c in (p + [BLACK] * 4)[:4]).ljust(64, b"\0")
+        return (data + b"".join(_word(now(c)) for look in looks for c in (sky, *look))).ljust(128, b"\0")
+
+    blocks, at = {}, DATA
+    for name, data in dict(flow=flow, colors=all_colors(), still=still,
+                           dusk=b"".join(all_colors(become.get) for _, become in dusk),
+                           glow=b"".join(_word(c) for c in glow),
+                           map0=_rows(numbers), map1=_rows(attrs), objects=objects,
+                           tiles0=b"".join(tiles[:256]), tiles1=b"".join(tiles[256:])).items():
+        gb.write_new(bank, at, data)
+        blocks[name], blocks["n_" + name] = at, len(data)
+        at += len(data) + 15 & ~15
+    ways_in = "jp load_first\n jp frame_first\n" if before else "jp load\n jp frame\n"
+    code, _ = assemble(ways_in + before + _code(glowing, len(tiles) > 256, [left for left, _ in dusk]), CODE, dict(
+        ENGINE, **(FROM_BLACK if dusk else {}), **blocks, water=water_at, falls_x=8 * falls[0] + 8, wave_y=8 * falls[1] + 16 - 5,
+        crest_y=8 * falls[1], first_wave=first_wave, first_crest=first_crest,
+        flow_page=blocks["flow"] >> 8, glow_page=blocks["glow"] >> 8, glow_low=blocks["glow"] & 0xFF,
+        own_bank=bank, oam_tail=0x9D))
+    if CODE + len(code) > DATA:
+        raise ValueError("the title's code is too long")
+    gb.write_new(bank, CODE, code)
 
 
 def _tile(rows):
@@ -328,7 +359,54 @@ def _word(color):
     return (r | g << 5 | b << 10).to_bytes(2, "little")
 
 
-def _code(glowing, second_bank):
+def _dusk(times):
+    """Night falls in the last frames before the title goes: a new set of colours at each
+    of `times`. The glow rests meanwhile."""
+    return """
+    ld a,(intro)
+    dec a
+    jr z,waiting
+    dec a
+    ret nz
+    ld a,(fading)           ; on its way out: it is dark, so stay with black
+    dec a
+    ret nz
+    ld a,3
+    ld (fading),a
+    ret
+waiting:
+    ld hl,left
+    ld a,(hl+)
+    ld d,(hl)
+    ld e,a
+""" + "".join(f"""
+    ld hl,{0x10000 - left}
+    add hl,de
+    ld a,h
+    or l
+    ld hl,dusk+{128 * i}
+    jp z,falls""" for i, left in enumerate(times)) + f"""
+    ld hl,{0x10000 - times[0]}
+    add hl,de
+    jr c,lit
+    ret
+falls:
+    ld a,2
+    ld ($FF70),a
+    ld de,palettes
+    ld bc,128
+    call copy
+    xor a
+    ld ($FF70),a
+    dec a
+    ld (dirty),a
+    ld (dirty+1),a
+    ret
+lit:
+"""
+
+
+def _code(glowing, second_bank, dusk=()):
     copies = [("objects", 0x8000, 0), ("tiles0", 0x8800, 0), ("map0", 0x9800, 0), ("map1", 0x9800, 1)]
     if second_bank:                         # to copy nothing would copy 64 KiB
         copies.append(("tiles1", 0x8800, 1))
@@ -404,6 +482,7 @@ grown:
     call dma
 
 glows:
+""" + (_dusk(dusk) if dusk else "") + """
     ld a,(fading)
     or a
     ret nz

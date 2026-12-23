@@ -237,26 +237,36 @@ def check_door(g, level):
     g.check(f"Level {level}: the way out", g.state[:2] == (4, screen))
 
 
-def check_block(g, key, name):
-    """Push the block once the monsters are gone, and see what it opens."""
-    levels, m = g.levels, g.gb.memory
+def push_way(levels, key):
+    """A way that the loose block of a room can go: (button, dx, dy)."""
     x, y = levels.places[key]["block"]
-    grid, room = levels.layouts[key], levels.rooms[key]
+    grid = levels.layouts[key]
     def free(x, y):
         return 0 < x < 14 and 0 < y < 10 and grid[y * 16 + x] == 0xA0
     for button, dx, dy in (("left", -1, 0), ("right", 1, 0), ("up", 0, -1), ("down", 0, 1)):
         if free(x + dx, y + dy) and free(x - dx, y - dy):
-            break
-    else:
+            return button, dx, dy
+
+
+def push(g, key, way):
+    (x, y), (button, dx, dy) = g.levels.places[key]["block"], way
+    g.place((y - dy) * 16 + 8, (x - dx) * 16 + 8)
+    g.press(button, hold=60, wait=90)
+    return g.gb.memory[0xCF00 + y * 16 + x] != 0x1C
+
+
+def check_block(g, key, name):
+    """Push the block once the monsters are gone, and see what it opens."""
+    levels, m = g.levels, g.gb.memory
+    room = levels.rooms[key]
+    if not (way := push_way(levels, key)):
         g.check(f"{name}: the block has nowhere to go", False)
         return
     for _ in range(3):                 # a shot still in the air may push Link off his way
         g.enter(*key)
         g.close_text()
         g.clear(30)
-        g.place((y - dy) * 16 + 8, (x - dx) * 16 + 8)
-        g.press(button, hold=60, wait=90)
-        if moved := m[0xCF00 + y * 16 + x] != 0x1C:
+        if moved := push(g, key, way):
             break
     g.check(f"{name}: the block moves", moved)
     if room["trigger"] == BLOCK_DOOR:

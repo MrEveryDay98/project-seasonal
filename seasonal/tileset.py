@@ -53,6 +53,8 @@ FACE, FACE_FOOT = (0x45, 0x54, 0x46), (0x50, 0x54, 0x51)
 
 WALKABLE = GROUNDS | {SAND, LADDER, BRIDGE, 0x0F}
 
+CACTUS, SKULL = 0x40, 0x41     # not NES squares: decor for barren places
+
 # Level entrance: the Snake's Remains door, five squares wide in Seasons, set into
 # a three-square block with ordinary cliff edges. Four (sheet, metatile) quarters each.
 ENTRANCE = [
@@ -100,9 +102,12 @@ class Tileset:
         self.map = [[self.grid[y // ROWS * 16 + x // W][y % ROWS][x % W]
                      for x in range(16 * W)] for y in range(8 * ROWS)]
         self.nes = [list(row) for row in self.map]
+        self.secret = {(r % 16 * W + x - DROP - 1, r // 16 * ROWS + y): kind
+                       for r in range(0x80) for x, y, kind in self.rooms[r]["special"]}
         self._close_sides()
         self._square_corners()
         self.regions = [self._region(r) for r in range(0x80)]
+        self._decorate()
         self._classify()
         # One metatile table per region; tile graphics are shared by all.
         self.metatiles = [{} for _ in REGION_PALETTES]
@@ -131,6 +136,48 @@ class Tileset:
                 if self._open(x, y) and not self._open(x - 1, y) and lost not in WALKABLE:
                     self.map[y][x] = lost
 
+    def _decorate(self):
+        """Break up large empty stretches of ground, as Seasons does.
+
+        `patch` holds squares of other ground: grass in the graveyard, pale tufts
+        elsewhere. They are only looks. Cacti and skulls are solid, so they only
+        stand where every square around them is open.
+        """
+        w, h = 16 * W, 8 * ROWS
+        plain = GROUNDS | {SAND}
+
+        def free(x, y):
+            return all(self.at(x + i, y + j) in plain for i in (-1, 0, 1) for j in (-1, 0, 1))
+
+        def soft(x, y):               # grass may run right up to a headstone
+            if 0 <= x < w and 0 <= y < h and self.regions[self.room_at(x, y)] == GRAVEYARD:
+                return self.map[y][x] in plain
+            return free(x, y)
+        self.patch = set()
+        for cy in range(0, h, 4):
+            for cx in range(0, w, 5):
+                if scatter(cx, cy, 4) % 5 > 2:
+                    continue
+                x0, y0 = cx + scatter(cx, cy, 5) % 5, cy + scatter(cx, cy, 6) % 4
+                rx, ry = 1.6 + scatter(cx, cy, 7) % 3 * .6, 1.2 + scatter(cx, cy, 8) % 3 * .5
+                self.patch |= {(x, y) for x in range(x0 - 4, x0 + 5) for y in range(y0 - 3, y0 + 4)
+                               if ((x - x0) / rx) ** 2 + ((y - y0) / ry) ** 2 <= 1 and soft(x, y)}
+        # Fill holes and notches, then drop anything less than two squares thick.
+        for _ in range(2):
+            self.patch |= {(x, y) for y in range(h) for x in range(w)
+                           if self.map[y][x] in plain and (x, y) not in self.patch
+                           and sum(p in self.patch for p in
+                                   ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1))) > 2}
+        blocks = [[(x + i, y + j) for i in (0, 1) for j in (0, 1)] for x, y in self.patch]
+        self.patch = {p for b in blocks if all(q in self.patch for q in b) for p in b}
+        for y in range(2, h - 2):
+            for x in range(2, w - 2):
+                sand = self.map[y][x] == SAND
+                if (sand or self.regions[self.room_at(x, y)] == GRAVEYARD) and free(x, y) \
+                        and 1 < x % W < W - 2 and 1 < y % ROWS < ROWS - 2 \
+                        and scatter(x, y, 10) % (12 if sand else 16) == 0:
+                    self.map[y][x] = CACTUS if sand and scatter(x, y, 11) % 4 else SKULL
+
     def _square_corners(self):
         """Open up single squares of rock tucked into the corners of a clearing.
 
@@ -140,9 +187,6 @@ class Tileset:
         stairs and secrets stay as they are, and so do those that would leave an
         opening onto something solid on the next screen.
         """
-        secrets = {(r % 16 * W + x - DROP - 1, r // 16 * ROWS + y)
-                   for r in range(0x80) for x, y, _ in self.rooms[r]["special"]}
-
         def rock(*squares):
             return all(self.at(*p) in ROCK for p in squares)
 
@@ -152,7 +196,7 @@ class Tileset:
         for y in range(1, 8 * ROWS - 1):
             for x in range(1, 16 * W - 1):
                 beside = [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
-                if not rock((x, y)) or secrets & {(x, y), *beside} \
+                if not rock((x, y)) or self.secret.keys() & {(x, y), *beside} \
                         or any(self.at(*p) in {CAVE, LADDER, BRIDGE} for p in beside) \
                         or any(self.room_at(*p) != self.room_at(x, y) and not self._open(*p)
                                for p in beside):
@@ -239,7 +283,8 @@ class Tileset:
         self.water = {(x, y) for y in range(h) for x in range(w) if self.map[y][x] in WET}
         # Pair trees up into Seasons' big round ones, then plant plateaus.
         self.big = {}
-        trees = {(x, y) for y in range(h) for x in range(w) if self.map[y][x] in TREE}
+        trees = {(x, y) for y in range(h) for x in range(w)
+                 if self.map[y][x] in TREE and (x, y) not in self.secret}
         self._plant(trees)
         self.inner = {(x, y) for x, y in self.top
                       if self.regions[self.room_at(x, y)] != GRAVEYARD and all((x + i, y + j) in self.top or not (0 <= x + i < w and 0 <= y + j < h)
@@ -264,9 +309,9 @@ class Tileset:
     def _ground_kind(self, x, y):
         s, room = self.map[y][x], self.room_at(x, y)
         if s == SAND:
-            return "sand"
+            return "pale" if (x, y) in self.patch else "sand"
         if self.regions[room] == GRAVEYARD:
-            return "paving"
+            return "turf" if (x, y) in self.patch else "paving"
         if (x, y) in self.big or (x, y) in self.bushes:
             return None
         if (x, y) in self.top:       # go by the surroundings, not one screen's edge
@@ -277,13 +322,19 @@ class Tileset:
             return None
         if any((x + i, y + j) in self.water for i in (-1, 0, 1) for j in (-1, 0, 1)):
             return "bank"
+        if (x, y) in self.patch:
+            return "pale"
         return "grass" if self._wooded(x, y) else "dirt"
 
     # --- drawing ---------------------------------------------------------------
 
-    def q(self, sheet, metatile, quarter, pal=None):
-        """One quarter of a Seasons metatile as (tile key, attributes)."""
+    def q(self, sheet, metatile, quarter, pal=None, light=False):
+        """One quarter of a Seasons metatile as (tile key, attributes).
+
+        `light` moves the dark colors one step up: black to brown, brown to tan."""
         slot, data, attr = self.sheets[sheet].quad(metatile, quarter)
+        if light:
+            data = bytes(b for lo, hi in zip(data[::2], data[1::2]) for b in (lo ^ hi, lo & hi))
         if slot in ANIMATED:
             key = slot
         else:
@@ -330,8 +381,12 @@ class Tileset:
             return self._edged(x, y, DIRT, 0x0F if noise % 4 == 0 else 0x11, same)
         if kind == "paving":
             return self.whole("grave", 0x2B)
+        if kind == "turf":
+            return self.whole("main", 0x0E if noise % 3 == 0 else 0x01)
         if kind == "sand":
             return self.whole("desert", 0xAF)
+        if kind == "pale":
+            return self.whole("main", 0x04 if noise % 2 else 0x00)
         return self.whole("main", 0x04)
 
     def _plateau(self, x, y):
@@ -444,6 +499,14 @@ class Tileset:
         return self.walkable(x, y), dig and walk, quarters
 
     def _art(self, x, y):
+        if self.secret.get((x, y)) == "bombable wall":
+            return False, False, self.whole("main", 0xE2)
+        if self.secret.get((x, y)) == "burnable tree":
+            return False, False, [self.q("main", 0xCB, i, BROWN, light=i < 2) for i in range(4)]
+        if self.map[y][x] == CACTUS:
+            return False, False, self.whole("desert", 0xBC)
+        if self.map[y][x] == SKULL:
+            return False, False, self.whole("desert", 0xB0)
         s, at = self.map[y][x], (x, y)
         if s in ROCK or s == CAVE and at in self.rock:
             if s == CAVE:          # closed until there are caves to enter

@@ -75,8 +75,12 @@ so on). Cave indexes refer to slots; use `level_number` for display.
   the rest use the one-tile tree.
 - Level entrances use Syrup's hut where the NES had a tree, and the Snake's Remains
   door elsewhere, fitted into three squares with ordinary cliff edges. Statues are Tarm Ruins totems; Armos are Seasons' Armos.
-- When secrets go in, a burnable square inside a big tree or a bombable one in a
-  cliff must not stand out, or the art will give it away.
+- Secrets are shown, not hidden: burnable trees are brown and never part of a big
+  tree, and bombable walls use Seasons' own cracked wall. Both stay solid until
+  fire and bombs work.
+- Decor breaks up barren ground. Grass and pale patches are only looks. Cacti and
+  skulls are solid squares the NES does not have, so they only stand where all
+  eight squares around them are open and can never block a route.
 - Water and trees are plain walls for now, so the flippers, raft and candle will
   need them changed.
 - The map screen is blank: it still expects Seasons' maps.

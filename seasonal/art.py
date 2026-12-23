@@ -22,8 +22,11 @@ class Stream:
         return self.data[self.pos - 1]
 
 
-def decompress(gb, bank_mode, addr, size):
-    """Graphics decompression; the top two bits of the bank select the method."""
+def decompress(gb, bank_mode, addr, size, pad=False):
+    """Graphics decompression; the top two bits of the bank select the method.
+
+    With `pad`, data that ends early is filled up with blank tiles.
+    """
     s, mode, out = Stream(gb, bank_mode & 0x3F, addr), bank_mode >> 6, bytearray()
     if mode == 0:
         return bytes(s.byte() for _ in range(size))
@@ -53,6 +56,8 @@ def decompress(gb, bank_mode, addr, size):
                 b = s.byte()
                 back, n = a | (b & 7) << 8, b >> 3
                 n = n + 2 if n else s.byte()
+            if back >= len(out) and pad:          # nothing so far back: past the end
+                return bytes(out).ljust(size, b"\0")
             for _ in range(n or 256):
                 out.append(out[-1 - back])
     return bytes(out[:size])

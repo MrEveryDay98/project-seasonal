@@ -165,10 +165,11 @@ hand out the same things. Better kinds are never replaced by worse ones.
 | Triforce pieces | Seasons' essences, in the menu too |
 
 - Pictures: `ICONS` is the one table that says where each comes from. Candle, bow, arrows,
-  raft and ladder are the NES sprites, read from the ROM by tile number, in Seasons'
-  palettes; the Triforce is art that Seasons only shows in its credits. The NES draws no
-  outlines, so the colours are assigned such that something dark or strong stands out on
-  grass, sand, water and the status bar. They go into gaps of an icon sheet (1B:7A20).
+  raft and ladder take their shapes from the NES sprites, read from the ROM by tile
+  number; the Triforce is art that Seasons only shows in its credits. The NES draws
+  no outlines and its sprites fill their box, so `finish.py` first closes them up by a row
+  or two, then outlines them in black and lights them from the upper left, like the
+  game's own icons. They go into gaps of an icon sheet (1B:7A20).
 - The third page of the menu showed essences, the season and pieces of heart. Now it has
   the Triforce and "save".
 - Words replace lines of Seasons that this game never shows (`UNUSED`), in their space.

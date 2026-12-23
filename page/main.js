@@ -156,12 +156,12 @@ function show() {
   $("go").disabled = !ready || building || checking > 0 || need.length > 0;
   if (building) return;
   if (broken) say("The builder can't run", broken);
-  else if (rom) say("Your ROM is ready", "2 MB. Change anything above to build a different one.");
+  else if (rom) say("Your ROM is ready", "8 MB, with both quests. Change anything above to build a different one.");
   else if (trouble.build) say("The ROM couldn't be built", trouble.build);
   else if (checking > 0) say(ready ? "Checking your games" : "Getting the builder ready", "Your games are checked as soon as it is.");
   else if (need.length) say(`Add ${need.join(" and ")} to begin`, ready ? "" : "The builder is getting ready in the meantime.");
   else if (!ready) say("Getting the builder ready", "This takes a few seconds.");
-  else say("Ready to build", "This takes about 15 seconds.");
+  else say("Ready to build", "This takes about half a minute.");
 }
 
 $("go").onclick = async () => {

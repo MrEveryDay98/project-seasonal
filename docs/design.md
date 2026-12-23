@@ -101,9 +101,9 @@ the entrance gets him out.
 - The credits are the engine's own: its scenery, timing and music, with the names and the
   closing words read from the NES ROM. A line of the screen holds ten sprites and the
   screen forty, so `_timing` spaces the pages.
-- As on the NES, the first quest's credits promise another quest and show the player's name
-  and number of deaths, and the file then starts the second quest with nothing but those two.
-  The second quest ends with its own words, and starts again.
+- As on the NES, the first quest's credits promise another quest, and the file then starts the
+  second quest with nothing but the player's name and number of deaths. The second quest's
+  credits show those two and end the story; after them that quest starts again.
 - Space: bank `$55`, `$19:7800-79DF` (letters), `$1A:7C00-7DFF` (sprites), `$14:4000-459C`
   (the credits' own lists), `0A:6DD2` (their timing), and patches at `3:5E8A` and `3:62BD`.
 

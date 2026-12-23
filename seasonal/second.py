@@ -14,7 +14,7 @@ BLUE, RED = 1, 2                         # subids of the Bubble, and Seasons' pa
 DATA = 0x3F, 0x5D71                      # four bytes for each enemy, see foes.py
 TOUGH = 0x1E                             # as TOUGHNESS: hurts the same, stands 8 instead of 2
 TOUGHNESS = 0x0A
-MONSTERS, MONSTERS_AT = 0x0C, 0x7F10     # their bank, and room there
+MONSTERS, MONSTERS_AT = 0x0C, 0x7F80     # their bank, and room there with any boss art
 
 CREATURES = f"""
 touched:                    ; by a Bubble

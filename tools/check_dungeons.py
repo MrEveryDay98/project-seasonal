@@ -45,6 +45,7 @@ class Dungeon(Game):
 
     def enter(self, group, room):
         """Appear in a room, away from its stairs and from anyone who talks."""
+        self.heal()
         position = 0x57
         if (key := (group, room)) in self.levels.layouts and key in self.levels.rooms:
             grid = self.levels.layouts[key]
@@ -240,12 +241,15 @@ def check_block(g, key, name):
     else:
         g.check(f"{name}: the block has nowhere to go", False)
         return
-    g.enter(*key)
-    g.close_text()
-    g.clear(30)
-    g.place((y - dy) * 16 + 8, (x - dx) * 16 + 8)
-    g.press(button, hold=60, wait=90)
-    g.check(f"{name}: the block moves", m[0xCF00 + y * 16 + x] != 0x1C)
+    for _ in range(3):                 # a shot still in the air may push Link off his way
+        g.enter(*key)
+        g.close_text()
+        g.clear(30)
+        g.place((y - dy) * 16 + 8, (x - dx) * 16 + 8)
+        g.press(button, hold=60, wait=90)
+        if moved := m[0xCF00 + y * 16 + x] != 0x1C:
+            break
+    g.check(f"{name}: the block moves", moved)
     if room["trigger"] == BLOCK_DOOR:
         for n, side in enumerate(SIDES):
             if room["doors"][side] == "shutter":
@@ -288,6 +292,7 @@ def check_rooms(args):
     levels = Levels(World(NesRom.load(nes)))
     keys = [k for k in (*levels.rooms, *levels.cellars) if level in (None, levels.level_of[k])]
     g = Dungeon(rom, levels)
+    g.gb.memory[HEALTH + 1] = 14 * 4       # enough to live through any visit
     for n in range(1, 10)[part::PARTS]:
         if level in (None, n):
             check_door(g, n)

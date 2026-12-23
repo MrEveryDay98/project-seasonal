@@ -11,6 +11,7 @@ from .art import decompress
 from .asm import assemble
 from .items import nes_tile
 from .nestiles import dots, patterns, tile
+from .sprites import NesSprites
 
 BLACK, WHITE, PEACH = 0x0F, 0x30, 0x36
 BLUE, RED, ORANGE, GREY = 0x12, 0x16, 0x27, 0x00
@@ -23,7 +24,8 @@ FONT = 0x7F                                # bank for the letters and the pictur
 SMALL, NES_FONT = 0x4720, 0x7000           # Seasons' letters, the NES's for texts
 PLAIN_FONT, FONT_SIZE = 0x5800, 0x17A0     # a copy of Seasons' as they are
 RECORDS_AT, RECORDS = 0x46FE, 0x472B       # bank $3F: what a thing looks like in the menu
-STUB_2, STUB_3F, KEY_AT = 0x7F00, 0x7F10, 0x5148
+STUB_2, STUB_3F, KEY_AT, CLEAR_AT = 0x7F00, 0x7F10, 0x5148, 0x549D
+HELD_AT = 0x52B7, 0x52C5
 ICONS_AT = 0x8000                          # in video memory bank 1, tile pairs from $80 on
 
 SIGNS = {b: a for a, b in enumerate("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")}
@@ -43,6 +45,7 @@ THINGS.update({FLAGS + 7 * treasure: what for treasure, what in {
     0x4C: (0x42, 2), 0x4D: (0x40, 2), 0x2F: (0x40, 1), 0x4E: (0x76, 0), 0x4F: (0x28, 1), 0x53: (0x28, 0),
     0x50: (0x46, 1), 0x51: (0x46, 2), 0x54: (0x4C, 1)}.items()})
 MIRRORED, COUNTED = (0x6C, 0x76), (0x34,)
+ZELDA, LINK = 0xF6, (BLACK, 0x29, 0x27, 0x17)
 TRIFORCE, TRIFORCE_SLOT = 0x6E, 0x2C       # the pieces on the second page have a slot of their own
 
 
@@ -82,6 +85,23 @@ class Tiles:
                     out[y][x] = line
         return tile(out)
 
+    def bracket(self, c, behind=False):
+        """A letter beside the box of a button: its tile with the upper part of the bracket,
+        that with the lower part, and what both reach into the next tiles. For all that to
+        fit, the strokes of the letter lose a dot. `behind`: the letter comes after."""
+        rows = [[row[i] for i in (0, 2, 3, 4, 6)] for row in dots(self.letter(c))]
+        side, wide = [LINE] * 2, len(rows[0])
+        top = [x for x in range(8) if dots(self.frame("tr"))[x][0] == LINE]
+        low = [y for y in range(8) if dots(self.frame("br"))[y][0] == LINE]
+        no = [VOID] * 2
+        upper = [row + [VOID] + (side if y >= top[0] else no) for y, row in enumerate(rows)]
+        lower = [[VOID] * (wide + 1) + (side if y <= low[-1] else no) for y in range(8)]
+        if behind:
+            upper = [row[6:] + [VOID] + row[:5] for row in upper]
+            lower = [row[6:] + row[:6] for row in lower]
+        return [tile(upper), tile(lower)] + [
+            tile([(side if y in level else no) + [VOID] * 6 for y in range(8)]) for level in (top, low)]
+
     def sign(self, text, width, ink=INK, left=None, high=4):
         """A word on black, `width` tiles wide and two high; upper and lower tile by turns."""
         rows = [[VOID] * 8 * width for _ in range(16)]
@@ -89,7 +109,7 @@ class Tiles:
         for i, c in enumerate(text):
             for y, line in enumerate(dots(self.letter(c, ink))):
                 rows[y + high][x + 8 * i:x + 8 * i + 8] = line
-        return split(rows)
+        return split([row[:8 * width] for row in rows])        # the last dots of a letter are blank
 
     def headline(self, text, width=16):
         """A word in the upper edge of a frame."""
@@ -129,8 +149,9 @@ def hud(gb, t):
                 filled(lambda x, y: x < 4 or y >= 4))
     out = [t.black] * 32
     out[0x03], out[0x04] = old[0x30:0x40], old[0x40:0x50]      # arrows, which fit as they are
-    out[0x05], out[0x08] = t.letter("B"), t.letter("A")
-    out[0x06], out[0x07] = t.frame("bl"), t.frame("v")
+    out[0x05], out[0x06], out[0x1C], out[0x1D] = t.bracket("B")
+    out[0x08], out[0x07] = t.bracket("A")[0], t.frame("v")
+    out[0x1E], out[0x1F] = t.bracket("A", behind=True)[:2]
     out[0x09] = t.take(RUPEE, TWO_COLOURS)
     out[0x0A], out[0x1A] = t.frame("br"), t.frame("tr")
     out[0x0B] = tile(empty)
@@ -303,8 +324,11 @@ def icon(rom, sprite):
 def icons(rom):
     """A sheet of them, and for each record what stands in its place."""
     slots, sheet = {}, {}
-    free = [s for s in range(0, 0x30, 2) if s != TRIFORCE_SLOT]
-    sheet[TRIFORCE_SLOT] = icon(rom, TRIFORCE)
+    # Seasons changes the colours of those before $86 on its status bar
+    free = [s for s in range(6, 0x30, 2) if s != TRIFORCE_SLOT]
+    piece = dots(nes_tile(rom, TRIFORCE))
+    piece = [row + row[::-1] for row in piece[3:] + piece[:3]]        # higher: a word goes between
+    sheet[TRIFORCE_SLOT] = split(piece)
     table = b""
     for record, (sprite, row) in THINGS.items():
         if sprite not in slots:
@@ -366,10 +390,33 @@ key_nes:
 key_go:
     ld de,$9090
     jp $0566                ; queueDmaTransfer
+held:                       ; a button's picture, if it has one
+    jr c,held_go
+    ld a,({options.LOOK})
+    or a
+    ret z
+    ld h,$D6                ; what was there before would show through the box
+    ld l,e
+    ld b,$40
+    xor a
+    jp $044C                ; fillMemory
+held_go:
+    jp $5480                ; loadItemIconGfx
+nothing:
+    ld a,({options.LOOK})
+    dec a
+    jr z,nothing_go
+    ld a,$FF
+nothing_go:
+    jp $044C                ; fillMemory
 """, STUB_2)
     gb.write_free(2, STUB_2, code)
     gb.write(2, 0x5490, b"\xC3" + own["icon"].to_bytes(2, "little") + bytes(6),
              expect=b"\x21\x20\x76\x09\x06\x1B\xC3\x49\x1A")
+    gb.write(2, CLEAR_AT, b"\xC3" + own["nothing"].to_bytes(2, "little") + bytes(2),
+             expect=b"\x3E\xFF\xC3\x4C\x04")
+    for at in HELD_AT:
+        gb.write(2, at, b"\xCD" + own["held"].to_bytes(2, "little"), expect=b"\xDC\x80\x54")
     gb.write(2, KEY_AT, b"\xCD" + own["key"].to_bytes(2, "little") + bytes(10),
              expect=b"\x21\x20\x7C\xD7\x11\x90\x90\x01\x1B\x00\xCD\x66\x05")
 
@@ -421,11 +468,11 @@ def status_bar(look, t):
     for more than fourteen hearts: one line between the boxes."""
     look.header("gfx", [(LOW, 0, look.hud)], 0x20)
     above, icon_ = 0x80, 0x81
-    wide = [(0x05, above), None, None, None, (0x1A, above), (0x08, above), None, None, None, (0x1A, above),
-            (0x00, icon_)]
-    wide_ = [(0x06, above), None, None, None, (0x0A, above), (0x06, above), None, None, None, (0x0A, above)]
-    tight = [(0x05, above), None, None, None, (0x07, above), None, None, None, (0x08, above), (0x00, icon_)]
-    tight_ = [(0x06, above), None, None, None, (0x07, above), None, None, None, (0x0A, above)]
+    box = [(0x1C, above), None, None, (0x1A, above)], [(0x1D, above), None, None, (0x0A, above)]
+    wide = [(0x05, above), *box[0], (0x08, above), *box[0], (0x00, icon_)]
+    wide_ = [(0x06, above), *box[1], (0x06, above), *box[1]]
+    tight = [(0x05, above), box[0][0], None, None, (0x07, above), None, None, None, (0x1E, above), (0x00, icon_)]
+    tight_ = [(0x06, above), box[1][0], None, None, (0x07, above), None, None, None, (0x1F, above)]
     for header, rows, first in ((0x21, (wide, wide_), 13), (0x22, (tight, tight_), 12), (0x23, (wide, wide_), 13)):
         maps, attrs = b"", b""
         for row in rows:
@@ -468,10 +515,10 @@ def pause_menu(look, t, rom, info):
     for x in (0, 19):
         second.column(x, 3, 13, side)
     second.put(0, 8, b(t.joint("up", "down", "right")), *[line] * 18, b(t.joint("up", "down", "left")))
-    second.put(2, 8, empty, *words_("TRIFORCE", STRESS), empty)
     second.put(0, 14, low_left, *[line] * 18, low_right)
     second.put(12, 8, b(t.joint("left", "right", "down")))
     second.put(12, 14, b(t.joint("left", "right", "up")))
+    second.put(2, 11, *words_("TRIFORCE", STRESS))                   # between its two rows
     second.column(12, 9, 13, side)
     save = pause.SAVE
     second.sign(14, 12, 4, save, 0x00)
@@ -518,10 +565,9 @@ def level_map(look, t, rom):
     screen = Screen(18, 0, (0xAD, 0x00))
     for i in range(7):
         screen.put(1 + i, 2, (0xC0 + i, 0x00))
-    # sprites: the map in two halves, the compass in two, Seasons' great key, the small one
-    items = b"".join(icon(rom, n) for n in (0x4C, 0x6A, 0x2C))
+    # sprites: the map in two halves, the compass in two, the great key, the small one
     compass = [row + row[-2::-1] + [0] for row in dots(nes_tile(rom, 0x6A))]
-    items = items[:64] + split(compass) + items[128:]
+    items = icon(rom, 0x4C) + split(compass) + icon(rom, 0x2C)
     look.header("gfx", [(0x8000, 0, items), (0x80C0, 0, nes_tile(rom, 0x2E)), (0x8800, 0, data),
                         *screen.parts()], 0x0F, keep=True)
     for level in range(1, 10):
@@ -534,7 +580,28 @@ def level_map(look, t, rom):
                   0x09, sprites=True)
 
 
-def files(look, t, gb):
+def _figures(t, rom):
+    """The sprites of these menus: Link instead of Seasons' (who may carry a rod there), no
+    vines, a heart to point with, and the Triforce of those who start over."""
+    left, right = nes_tile(rom, 0x58), nes_tile(rom, 0x0A)
+    heart = tile([[1 if d else 0 for d in row] for row in dots(t.common[HEART])])
+    triforce = icon(rom, TRIFORCE)
+    return [(0x8000, 0, (left + right) * 8), (0x8200, 0, bytes(8 * 16) + _lower(heart)), (0x8300, 0, triforce)]
+
+
+def _lower(picture):
+    """A tile in the middle of two."""
+    return bytes(6) + picture + bytes(10)
+
+
+def _princess(rom):
+    """Zelda beside the Link of a finished file, and no heart above her."""
+    left = NesSprites(rom, 9).tile(ZELDA)
+    right = tile([row[::-1] for row in dots(left[:16])]) + tile([row[::-1] for row in dots(left[16:])])
+    return 0x8001, left + right + bytes(32)
+
+
+def files(look, t, gb, rom):
     """The menus for the files, and those to save and after Link's death: one frame around
     the screen with the headline in its upper edge, and words instead of the wooden signs."""
     frame = [t.frame(n) for n in ("tl", "h", "tr", "v", "bl", "br")]
@@ -548,7 +615,7 @@ def files(look, t, gb):
     own.update({0x7D: t.frame("bl"), 0x7E: t.frame("h"), 0x7F: t.frame("v")})
     both = b"".join(own[i] for i in sorted(own))
     look.header("gfx", [(LOW, 0, look.hud), (LOW, 1, look.hud), (LOW + 0x200, 1, both),
-                        (0x8200, 0, bytes(8 * 16))], 0xA0, keep=True)        # the last: vines, as sprites
+                        *_figures(t, rom)], 0xA0, keep=True)
 
     speed = [t.black] * 32
     for i, c in enumerate("MESSAGE SPEED"):
@@ -566,7 +633,7 @@ def files(look, t, gb):
 
     def three(headline, *lines):
         return head[headline] + b"".join(t.sign(line, 12) for line in lines)
-    listing = [(top, head["pick"]), (sign, copy), (low, erase)]
+    listing = [(top, head["pick"]), (sign, copy), (low, erase), _princess(rom)]
     loads = {
         0xA1: [(0x9200, b"".join(speed)), *listing], 0xBA: [(0x9200, b"".join(speed)), *listing],
         0xA3: [(top, head["copy"]), (sign, quit_), (low, copy)],
@@ -583,6 +650,7 @@ def files(look, t, gb):
     palettes.update({0: FRAME, 5: (WHITE, RED, WHITE, BLACK), 6: (WHITE, RED, WHITE, BLACK)})
     for header in 0x05, 0x06:
         look.palettes(palettes, header, keep=True)
+        look.palettes({0: LINK, 2: LINK, 4: (BLACK, RED, RED, RED)}, header, sprites=True, keep=True)
 
 
 SPEED_BOX = 0x240                          # where the box for the speed of messages is kept
@@ -623,10 +691,12 @@ def _frames(gb, header, frame):
             elif wood or edge is not None and a & 0x9F == 0x0A:
                 n, a = (edge, 0x0A) if edge is not None else (0x02, 0x0A)
             numbers[i], attrs[i] = n, a
-        if to == MAP + 0x1E0 and attrs[15] != 0x0A and attrs[16] == 0x0A:
-            for row in (0, 32):              # the cursor stands to the left of the second word
-                numbers[row + 11:row + 17] = [0x02, *numbers[row + 11:row + 16]]
-                attrs[row + 11:row + 17] = [0x0A, *attrs[row + 11:row + 16]]
+        if to == MAP + 0x1E0 and attrs[15] != 0x0A and attrs[17] == 0x0A:
+            for row in (0, 32):              # the cursor stands to the left of the words
+                for first, steps in ((4, 1), (11, 2)):
+                    for line, blank in ((numbers, 0x02), (attrs, 0x0A)):
+                        word = line[row + first:row + first + 5]
+                        line[row + first:row + first + 5 + steps] = bytes([blank] * steps) + word
         out += [(to, 4, bytes(numbers)), (to + 0x400, 4, bytes(attrs))]
     return out
 
@@ -660,12 +730,12 @@ def _name(x, y, n, a, H):
 def settings_signs(gb, t):
     """The same words as settings.py has on wood, tile for tile."""
     letters = sorted({c for texts in settings.VALUES.values() for text in texts for c in text})
-    screen = t.headline("SETTINGS") + b"".join(t.sign(word, 6, STRESS, 8) for word in settings.SIGNS)
+    screen = t.headline("SETTINGS") + b"".join(t.sign(word, 6, STRESS, 8 if len(word) > 4 else 11) for word in settings.SIGNS)
     for c in letters:
         rows = [[VOID] * 8] * 4 + dots(t.take(SIGNS[c.upper()], (3, 0, 0, 0))) + [[VOID] * 8] * 4
         screen += split(rows)
     at = settings.TILES + settings.OTHER_SIGNS
-    for data in (t.sign("SETTINGS", 9, left=8), t.sign("SETTINGS", 12), screen):
+    for data in (t.sign("SETTINGS", 9, left=9), t.sign("SETTINGS", 12), screen):
         gb.write_new(settings.BANK, at, data)
         at += len(data)
 
@@ -687,7 +757,7 @@ def install(look, world):
     status_bar(look, t)
     page = pause_menu(look, t, rom, world.levels[0])
     level_map(look, t, rom)
-    files(look, t, gb)
+    files(look, t, gb, rom)
     settings_signs(gb, t)
     chart = overworld_map(look, t, world)
     _pages(gb, page, chart)
@@ -695,7 +765,7 @@ def install(look, world):
 
 def _pages(gb, page, chart):
     """The two screens that this game draws with code of its own: a header does it here."""
-    at = STUB_2 + 0x40
+    at = STUB_2 + 0x60
     paper = gb.read(2, 0x5BC6, 8)            # ld hl,.. ld e,.. jp $008A
     code, own = assemble(f"""
 paper:

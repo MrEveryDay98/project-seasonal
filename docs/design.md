@@ -144,6 +144,15 @@ so on). Cave indexes refer to slots; use `level_number` for display.
 1. Items, and opening the secrets that hide caves.
 2. Level 1 through Aquamentus.
 
+### Later, once the whole game works
+
+- An option on the main menu to play with the NES game's own graphics only: Link,
+  monsters, items and all scenery (overworld, caves, dungeons), read from the
+  user's NES ROM at build time. The maps, collision and behaviour stay the same. It is a choice in the running game, so
+  both sets of graphics must be in the ROM. New code should therefore keep art
+  separate from behaviour: same tile layout for either set, no graphics addresses
+  buried in game logic.
+
 ## Sources
 
 Table addresses and formats come from

@@ -15,9 +15,10 @@ secrets.py.
 import re
 from typing import NamedTuple
 
-from . import bosses
+from . import bosses, finish
 from .art import decompress
 from .asm import assemble
+from .drawings import drawing
 from .sprites import from_nes
 
 
@@ -53,7 +54,7 @@ def _items():
     item(0x02, "White Sword", SWORD, 2, 0x11, 1, "It is twice as sharp!")
     item(0x03, "Magical Sword", SWORD, 3, 0x12, 1, "No blade is stronger!")
     item(0x04, "Bait", BAIT, 0, 0x76, 2, "Some monsters love it.")
-    item(0x05, "Recorder", FLUTE, 0, 0x23, 2, "Its tune calls up the wind.")
+    item(0x05, "Recorder", FLUTE, 0, 0x52, 2, "Its tune calls up the wind.")
     item(0x06, "Blue Candle", CANDLE, 1, 0x48, 2, "It lights once on every screen.")
     item(0x07, "Red Candle", CANDLE, 2, 0x49, 2, "It lights as often as you like.")
     item(0x08, "Arrows", ARROWS, 0, 0x4B, 2, "Each shot costs a Rupee.")
@@ -87,51 +88,59 @@ ITEMS = _items()
 
 # --- pictures -----------------------------------------------------------------
 
-# What Seasons has no picture of looks as it does on the NES, read from that ROM.
+# What Seasons has no picture of keeps its shape from the NES, read from that ROM, with
+# the outline and shading of the game's own icons.
 GREEN, BLUE, RED, ORANGE, STEEL, GOLD = range(6)            # the game's palettes
 
 
 class Art(NamedTuple):
-    """Where a picture comes from, and the new number of each of its four colours."""
+    """Where a picture comes from, and how it is changed to fit in."""
     slot: int               # 8x16 slot on the third sheet of icons, which is nearly empty
-    source: str             # "nes": sprite tiles by number; "seasons": bank, address, length
-    where: tuple
-    colours: tuple
+    source: str             # "nes": sprite tiles by number; "drawn": a name in drawings.py;
+    where: tuple            # "seasons": bank, address and length of art that ends with it
+    change: tuple = ()      # NES: a Finish; Seasons: the new number of each of the four colours
     mirrored: bool = False  # the right half is the left one turned over, as on the NES
 
 
-# NES sprites have no outline. The colours are such that something dark or strong in each
-# keeps it readable on grass, sand, water and the cream of the status bar.
 # This is the one place to change to show something else.
 SHEET = 0x61
-ICONS = {"candle": Art(3, "nes", (0x26,), (0, 1, 3, 2)),
-         "bow": Art(4, "nes", (0x2A,), (0, 3, 1, 2)),
-         "arrow": Art(5, "nes", (0x28,), (0, 3, 1, 2)),
-         "arrow across": Art(6, "nes", (0x86, 0x88), (0, 3, 1, 2)),
-         "raft": Art(8, "nes", (0x6C,), (0, 1, 3, 2), True),
-         "ladder": Art(10, "nes", (0x76,), (0, 1, 1, 2), True),
-         "triforce": Art(12, "seasons", (0x69, 0x7FA4, 0x40), (0, 3, 1, 1))}
-WIDE = ("raft", "ladder", "triforce")
-PALETTES = {"blue candle": STEEL, "red candle": GOLD, "bow": GOLD, "arrow": GOLD,
-            "silver arrow": STEEL, "raft": ORANGE, "ladder": ORANGE, "triforce": GOLD}
+ICONS = {"candle": Art(3, "nes", (0x26,), finish.CANDLE),
+         "bow": Art(4, "nes", (0x2A,), finish.BOW),
+         "arrow": Art(5, "nes", (0x28,), finish.ARROW),
+         "arrow across": Art(6, "nes", (0x86, 0x88), finish.ARROW_ACROSS),
+         "raft": Art(8, "nes", (0x6C,), finish.RAFT, True),
+         "ladder": Art(10, "nes", (0x76,), finish.LADDER, True),
+         "triforce": Art(12, "seasons", (0x69, 0x7FA4, 0x40), (0, 3, 1, 1)),
+         "recorder": Art(14, "drawn", ("recorder",)),
+         # The status bar can only show pictures of this sheet, so the bait gets a copy
+         # there, in place of a big sword that is not in this game.
+         "bait": Art(1, "seasons", (0x68, 0x48FA, 0x160), (0, 1, 2, 3))}
+WIDE = ("raft", "ladder", "triforce", "bait")
+# A Finish needs one of the palettes whose colour 1 is black: GREEN to ORANGE.
+PALETTES = {"blue candle": BLUE, "red candle": RED, "bow": ORANGE, "arrow": RED,
+            "silver arrow": BLUE, "raft": ORANGE, "ladder": ORANGE, "triforce": GOLD, "recorder": ORANGE,
+            "bait": BLUE}
 ONE, TWO = 0, 3                     # animations: 8 or 16 pixels wide
 
 
-def nes_tile(nes, number, colours):
+def nes_tile(nes, number):
     """An 8x16 sprite that the NES always has in memory. The later ones come with the
     title screen and stay."""
     first, bank, table = (0, 2, 0x8000) if number < 0x70 else (0x70, 1, 0x8D3B)
-    return from_nes(nes.read(bank, nes.word(bank, table) + 16 * (number - first), 32), colours)
+    return from_nes(nes.read(bank, nes.word(bank, table) + 16 * (number - first), 32))
 
 
 def art(gb, nes, name):
     """8x16 tiles, left to right, as sprite graphics."""
-    _, source, where, colours, mirrored = ICONS[name]
+    _, source, where, change, mirrored = ICONS[name]
     if source == "seasons":
-        tiles = recoloured(decompress(gb, *where), colours)
-    else:
-        tiles = b"".join(nes_tile(nes, n, colours) for n in where)
-    return tiles + bytes(int(f"{b:08b}"[::-1], 2) for b in tiles) if mirrored else tiles
+        return recoloured(decompress(gb, *where)[-0x40:], change)
+    if source == "drawn":
+        return finish.tiles(drawing(*where))
+    rows = finish.dots(b"".join(nes_tile(nes, n) for n in where))
+    if mirrored:
+        rows = [row + row[::-1] for row in rows]
+    return finish.tiles(finish.finish(rows, change))
 
 
 def recoloured(tiles, colours):
@@ -162,6 +171,7 @@ def _pictures(gb, nes):
     look(0x4F, 0x5D, 0x08, BLUE, ONE)
     look(0x50, 0x5D, 0x08, RED, ONE)
     ours(0x51, "triforce", PALETTES["triforce"], TWO)
+    ours(0x52, "recorder", PALETTES["recorder"], ONE)
     look(0x6C, 0x5D, 0x00, RED, TWO)
     look(0x6D, 0x5D, 0x00, BLUE, TWO)
 
@@ -328,11 +338,11 @@ def _menu(gb, words):
     show(0x7017, *icon("candle", PALETTES["red candle"]), n)
     show(0x7033, *icon("bow", PALETTES["bow"]), name("Bow", "One Rupee a shot."))
     flag(ROD, 0x98, RED, 0, 0, name("Magical Rod", "It casts a beam."))
-    show(0x712F, 0x8B, 0, 0x8C, 0, name("Recorder", "Its tune calls up the wind."))
+    show(0x712F, *icon("recorder", PALETTES["recorder"]), name("Recorder", "Its tune calls up the wind."))
     flag(MAGIC_KEY, 0x39, BLUE, 0, 0, name("Magical Key", "It fits all."))
     flag(BOOK, 0xC0, 0, 0xC1, 0, name("Book of Magic", "Fire for the Rod."))
     flag(LETTER, 0x26, ORANGE, 0x27, ORANGE, name("Letter", "For the old woman."))
-    flag(BAIT, 0xC9, BLUE, 0xCA, BLUE, name("Bait", "Fresh and tasty."))
+    flag(BAIT, *icon("bait", PALETTES["bait"]), name("Bait", "Fresh and tasty."))
     flag(RAFT, *icon("raft", PALETTES["raft"]), name("Raft", "Sails from docks."))
     flag(LADDER, *icon("ladder", PALETTES["ladder"]), name("Stepladder", "Spans narrow water."))
     flag(ARROWS, *icon("arrow", PALETTES["arrow"]), name("Arrows", "For the Bow."))

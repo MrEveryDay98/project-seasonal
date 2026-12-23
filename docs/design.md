@@ -31,10 +31,49 @@ Every x position taken from the NES data must shift left by one square.
 The analysis is per 16x16 square with secrets unopened; it does not model the
 raft or ladder.
 
-## Dungeons
+## Levels (`seasonal/dungeons.py`)
 
-NES floors are 12x7. Inside a 15x11 room with one-square walls there is a 13x9
-space, so one column and two rows are spare. How to fill them is undecided.
+All nine levels of the first quest are built from `World.dungeon_room` by the same
+code. Only the tables at the top of the file know about particular levels.
+
+- **Room numbers.** Room r of Levels 1-6 is room `$80|r` of group 4, of Levels 7-9 room
+  `$80|r` of group 5; cellars are the side-view rooms of the same number two groups up.
+  The lower halves of those groups are the overworld and the caves.
+- **Fit.** NES floors are 12x7 squares and ours 13x9 inside the walls, so `fit` repeats
+  one column and two rows. It picks them so that the doors stay in line, the room stays
+  even, and no ditch that the ladder must cross becomes two squares wide.
+- **Looks.** `LOOKS` names the Seasons dungeon that each level takes its tiles and colors
+  from, `MUSIC` its music. Tilesets `$37-$3F` are ours, `$56-$5E` the cellars.
+- **Ditches.** The NES square `$F4` is water or lava by level: see `MOAT`. The black
+  floor `$24` is floor, because Link can walk there on the NES. Link is held back from
+  water and lava by his own wall test, so he cannot drown; what flies, shots, and the
+  ladder pass. Level 1's water gets its own blue, since in that tileset it has the
+  purplish blue of the walls.
+- **Doors** are the engine's: locked, bombable and shutters, remembered in the room's
+  flags. As in Seasons, an open doorway is a plain gap in the wall. The
+  first quest has no walls that Link can walk through.
+- **The keeper** (interaction `$20`, code in bank `$54`) is one object for whatever the
+  engine has no part for: items on the floor or after a fight, old men and their hints,
+  bomb upgrades, the hungry Goriya, the gate of Level 9, the way out with a piece of
+  the Triforce, and light in dark rooms.
+- **Dark rooms** have Seasons' unlit torches in the corners. As on the NES, one flame of
+  the candle lights the room, wherever it burns. Ganon's room lights up by itself.
+- **Keys** are one shared count, `wDungeonSmallKeys[0]`, as on the NES.
+- **Death** and "save and continue" start again at the entrance of the level.
+- A dying boss sets bit 7 of its room's flags, the bit that also brings out hidden stairs.
+  No boss room has any; the check makes sure.
+- The map screen shows each level's real shape, its number, and the boss's room with the
+  compass. The number plates are drawn with the game's own font.
+
+What the levels use: banks `$50-$53` (layouts, tables 6 and 3), `$54` (keeper), `$42:7600`
+(Level 1's metatiles), `$11:7000-7DFF` (object lists), `$00:3EC8` (wall test), and in place
+of Seasons' data: dungeon table `1:4CE5` and floor plans `1:4F41`, warps `4:6D4E-7CFF`, texts of
+groups `$02` and `$3A`, name plates `28:5646-628F`. Small patches: `1:5DBF`, `2:522B`,
+`2:6443`, `2:6881`, `5:5D9D`, `6:4351`, `8:52D4`, `10:4720`, `3F:45A0`.
+
+`tools/check_dungeons.py` enters every room, compares it with the NES, uses every door,
+item, block, staircase and ditch, and plays Level 1 from start to end.
+`tools/dungeon_map.py` draws a whole level from the running game.
 
 ## Enemies
 
@@ -166,10 +205,12 @@ hand out the same things. Better kinds are never replaced by worse ones.
 | Triforce pieces | Seasons' essences, in the menu too |
 
 - Pictures: `ICONS` is the one table that says where each comes from. Candle, bow, arrows,
-  raft and ladder are the NES sprites, read from the ROM by tile number, in Seasons'
-  palettes; the Triforce is art that Seasons only shows in its credits. The NES draws no
-  outlines, so the colours are assigned such that something dark or strong stands out on
-  grass, sand, water and the status bar. They go into gaps of an icon sheet (1B:7A20).
+  raft and ladder take their shapes from the NES sprites, read from the ROM by tile
+  number; the Triforce is art that Seasons only shows in its credits. The NES draws
+  no outlines and its sprites fill their box, so `finish.py` first closes them up by a row
+  or two, then outlines them in black and lights them from the upper left, like the
+  game's own icons. The recorder is drawn for this project
+  (`drawings.py`). They go into gaps of an icon sheet (1B:7A20).
 - The third page of the menu showed essences, the season and pieces of heart. Now it has
   the Triforce and "save".
 - Words replace lines of Seasons that this game never shows (`UNUSED`), in their space.
@@ -248,7 +289,8 @@ hand out the same things. Better kinds are never replaced by worse ones.
 
 ## Next
 
-1. The ending, and playing the whole game through from the start.
+1. The ending: Level 9 has Ganon and Zelda, but nothing happens after
+   them. Then playing the whole game through from the start.
 
 ### Later, once the whole game works
 

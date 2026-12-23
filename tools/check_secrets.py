@@ -509,7 +509,20 @@ def saving(roms):
     g.check("the best sword, candle, shield and boomerang are kept",
             [g.gb.memory[a] for a in (SWORD_LEVEL, CANDLE_LEVEL, 0xC6A9, 0xC6B1)] == [3, 2, 2, 2])
     opened = {}
-    g.gb.memory[ESSENCES] = 0b10100101
+    m = g.gb.memory
+    g.go(FIELD)
+    bag = [t for t in m[ITEM_B:ITEM_B + 0x12] if t]
+    before = m[ITEM_B]
+    blank = []
+    for t in bag:
+        m[ITEM_B], m[REFRESH] = t, 0xFF
+        g.gb.tick(10, True)
+        if len(g.gb.screen.image.convert("RGB").crop((9, 0, 24, 16)).getcolors()) < 3:
+            blank.append(t)
+    m[ITEM_B], m[REFRESH] = before, 0xFF
+    g.check(f"each of the {len(bag)} things for a button shows in the status bar {blank or ''}",
+            len(bag) == 10 and not blank)
+    m[ESSENCES] = 0b10100101
     for room, kind, square in chosen:
         g.go(room)
         act(g, kind, square)
@@ -555,9 +568,8 @@ def locks(roms):
 
 
 PARTS = 8
-JOBS = [(opening, i, PARTS) for i in range(PARTS)] + [
-    (idle,), (lying,), (sailing,), (mazes,), (wind,), (using,), (locks,), (bait,),
-    (saving,)]
+JOBS = [(saving,), (wind,), (bait,)] + [(opening, i, PARTS) for i in range(PARTS)] + [
+    (idle,), (lying,), (sailing,), (mazes,), (using,), (locks,)]
 
 
 def work(job):

@@ -81,9 +81,9 @@ def _load_header(gb, table, index, vram):
             return
 
 
-def _tileset_layout(gb, index):
-    """Metatile definitions: 256 entries of four tiles then four attributes."""
-    at = _word(gb, 1, LAYOUT_TABLE[1] + 2 * index)
+def _unpack_layout(gb, index, part):
+    """Part 0 holds the metatiles' definitions, part 1 their collisions."""
+    at = _word(gb, 1, LAYOUT_TABLE[1] + 2 * index) + 8 * part
     d, bank, hi, lo, _, _, shi, slo = gb.read(1, at, 8)
     size = (shi & 0x7F) << 8 | slo
     dbank, dhi, dlo = gb.read(1, _word(gb, 1, DICTIONARY_TABLE[1] + 2 * d), 3)
@@ -104,7 +104,16 @@ def _tileset_layout(gb, index):
                 n, b = (b >> 4) + 3, b & 15
             o = base + (a | b << 8)
             out += gb.data[o:o + (n or 256)]
-    result = []
+    return out[:size]
+
+
+def tileset_collisions(gb, index):
+    return bytes(_unpack_layout(gb, index, 1))
+
+
+def tileset_layout(gb, index):
+    """Metatile definitions: 256 entries of four tiles then four attributes."""
+    out, result = _unpack_layout(gb, index, 0), []
     for i in range(256):
         e = MAPPING_TABLE + 3 * (out[2 * i] | out[2 * i + 1] << 8)
         a, b, c = gb.read(0x17, e, 3)
@@ -120,7 +129,7 @@ class Sheet:
         _load_header(gb, GFX_TABLE, gfx, self.vram)
         if unique:
             _load_header(gb, UNIQUE_TABLE, unique, self.vram)
-        self.metatiles = _tileset_layout(gb, layout)
+        self.metatiles = tileset_layout(gb, layout)
 
     def quad(self, metatile, q):
         """(tile number, its 16 bytes, attributes) for one 8x8 quarter."""

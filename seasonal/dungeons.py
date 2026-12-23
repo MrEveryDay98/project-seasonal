@@ -7,6 +7,7 @@ twice, which puts the doors in the middle of the room, and one row on each side 
 the middle.
 """
 from . import foes, items
+from .art import decompress, tileset_collisions, tileset_layout
 from .asm import assemble
 from .caves import entrances, game_text, write_layouts
 from .items import BAIT, ITEMS
@@ -27,7 +28,7 @@ OBJECT_BANK = 0x11
 TILESETS, CELLAR_TILESETS = 0x36, 0x55      # Level n uses entry n past these
 # The Seasons dungeon each level takes its looks from, as an entry of the game's
 # tileset table, and its music.
-LOOKS = {1: 0x39, 2: 0x41, 3: 0x37, 4: 0x36, 5: 0x3A, 6: 0x3C, 7: 0x3E, 8: 0x40, 9: 0x44}
+LOOKS = {1: 0x39, 2: 0x41, 3: 0x37, 4: 0x36, 5: 0x3A, 6: 0x3C, 7: 0x3E, 8: 0x3B, 9: 0x44}
 CELLAR_LOOKS = 0x57, 0x3D
 MUSIC = {1: 0x13, 2: 0x14, 3: 0x15, 4: 0x16, 5: 0x17, 6: 0x18, 7: 0x19, 8: 0x1A, 9: 0x1C}
 MUS_CELLAR = 0x2F
@@ -36,17 +37,23 @@ SIDES = "NESW"                    # the order of the game's own tile ids and fla
 STEP = dict(N=-16, E=1, S=16, W=-1)
 DOOR_AT = dict(N=(7, 0), E=(14, 5), S=(7, 10), W=(0, 5))
 WALL, OUTER = 0xB0, (0xB8, 0xB9, 0xBA, 0xBB)
-FLOOR, BLOCK, STATUE, WATER = 0xA0, 0x1D, 0x26, 0xFD
+FLOOR, BLOCK, STATUE = 0xA0, 0x1D, 0x26
+# What only the stepladder crosses: red squares on the NES in Levels 5, 6 and 9.
+WATER, LAVA = (0xFD,), (0x61, 0x62, 0x63, 0x64, 0x65)
+OWN_TILES = 0x46, 0x7600                  # Level 1's metatiles: see build._tileset
+LAVA_LOOK = 0x41                          # the tileset whose lava is red
+MOAT = {1: WATER, 2: WATER, 3: WATER, 4: WATER, 5: LAVA, 6: LAVA, 7: WATER, 8: WATER, 9: LAVA}
 STAIRS, HIDDEN_STAIRS, PUSH_BLOCK, FIRE, TORCH = 0x45, 0x43, 0x1C, 0x09, 0x08
 CRACKED, LOCKED, SHUTTER, WALL_TORCH = 0x30, 0x70, 0x78, 0xBC
 SQUARES = {0x24: FLOOR, 0x68: FLOOR, 0x74: FLOOR, 0x70: STAIRS, 0x94: STATUE, 0xB4: STATUE,
-           0xB0: BLOCK, 0xF4: WATER}
+           0xB0: BLOCK}
+DITCH = 0xF4
 SPITTING = {0x23, 0x24}           # floors whose statues shoot at Link
 OPEN = {0x24, 0x68, 0x74}
 LOCKS = {"key", "key 2"}
 
 CLEAR, BLOCK_DOOR, BLOCK_STAIRS = {1, 2, 3, 7}, 4, 5          # NES secret triggers
-WALLMASTER = 0x27                 # NES monster number
+WALLMASTER, GANON = 0x27, 0x3E    # NES monster numbers
 
 # Interaction ids. The keeper replaces the scripts of the original dungeons.
 DUNGEON_STUFF, PUSH_TRIGGER, DOOR, KEEPER, TREASURE = 0x12, 0x13, 0x1E, 0x20, 0x60
@@ -75,11 +82,15 @@ def fit(grid):
         uneven = sum(mirror.get(row[c[x]], row[c[x]]) != row[c[12 - x]]
                      for row in first for x in range(6))
         doubled = sum(row[k] in (0x70, 0x94, 0xB4) for row in first)
-        return uneven + 20 * doubled, abs(2 * k - 11), k
+        crossed = sum(row[k] == DITCH and row[k - 1] in OPEN and row[k + 1] in OPEN
+                      for row in first if 0 < k < 11)
+        return uneven + 20 * (doubled + crossed), abs(2 * k - 11), k
     k = min(range(12), key=lopsided)
 
-    def busy(y):
-        return sum(t not in OPEN for t in first[y]), abs(y - 3) * -1, y
+    def busy(y):                          # the ladder is only one square long
+        crossed = sum(first[y][x] == DITCH and first[y - 1][x] in OPEN and first[y + 1][x] in OPEN
+                      for x in range(12) if 0 < y < 6)
+        return crossed, sum(t not in OPEN for t in first[y]), abs(y - 3) * -1, y
     a, b = min((0, 1, 2), key=busy), min((4, 5, 6), key=busy)
     rows = [y for y in range(7) for _ in range(1 + (y in (a, b)))]
     return columns(k), rows
@@ -98,7 +109,7 @@ def person(room):
     return next((m for m in room["monsters"] if m == 0x36 or 0x4B <= m <= 0x52), None)
 
 
-def room_layout(room, doors, start=False):
+def room_layout(room, doors, moat, start=False):
     """The 15x11 squares of a room, and where its movable things go."""
     xs, ys = fit(room["grid"])
     out = [bytearray(16) for _ in range(ROWS)]
@@ -107,7 +118,9 @@ def room_layout(room, doors, start=False):
     for j, y in enumerate(ys, 1):
         out[j][0], out[j][14] = WALL + 3, WALL + 1
         for i, x in enumerate(xs, 1):
-            out[j][i] = SQUARES[room["grid"][y][x][0]]
+            tile = room["grid"][y][x][0]
+            # no pattern to the bubbles, as in the original's own pools
+            out[j][i] = moat[(i * i * 3 + j * 7 + i * j) % 11 % len(moat)] if tile == DITCH else SQUARES[tile]
     for n, side in enumerate(SIDES):
         kind, (x, y) = doors[side], DOOR_AT[side]
         if kind == "wall":
@@ -132,7 +145,7 @@ def room_layout(room, doors, start=False):
         for x in (4, 10):
             if out[4][x] == FLOOR:
                 out[4][x] = FIRE
-    elif room["dark"]:
+    elif room["dark"] and GANON not in room["monsters"]:
         for x, y in ((1, 1), (13, 1), (1, 9), (13, 9)):
             if out[y][x] == FLOOR:
                 out[y][x] = TORCH
@@ -195,7 +208,8 @@ class Levels:
         self.start = {n: (group_of(n), 0x80 | world.levels[n][0x2F]) for n in range(1, 10)}
         self.layouts, self.places = {}, {}
         for key, room in self.rooms.items():
-            grid, self.places[key] = room_layout(room, self.doors_of(key), key in self.start.values())
+            grid, self.places[key] = room_layout(room, self.doors_of(key), MOAT[self.level_of[key]],
+                                                key in self.start.values())
             self.layouts[key] = b"".join(bytes(row) for row in grid)
         for key, room in self.cellars.items():
             self.layouts[key] = picture(CELLAR if room["cellar"] else PASSAGE)
@@ -236,6 +250,7 @@ def install(gb, world, ts):
     _rooms(gb, levels)
     _dungeon_data(gb, levels)
     _shared_keys(gb)
+    _names(gb)
     gb.write(1, 0x5DBF, ptr(0x5DC9))      # no endless corridors in group 5
     _warps(gb, levels)
     texts = Texts(gb)
@@ -249,6 +264,14 @@ def install(gb, world, ts):
 def _rooms(gb, levels):
     looks = {n: gb.read(4, 0x4C84 + 8 * i, 8) for n, i in LOOKS.items()}
     cellar = gb.read(4, 0x4C84 + 8 * CELLAR_LOOKS[0], 8)
+    _moats(gb, looks)
+    # One lit torch brightens a dark room; Seasons wants them all.
+    gb.write(0x10, 0x4720, b"\xBF", expect=b"\xBE\xCA\xFB\x31")
+    # Link's walking test lets him step into water and lava, and drown. Now they stop
+    # him; what flies, and his shots, use the old test and pass as ever.
+    code, _ = assemble(WADING, WADING_AT)
+    gb.write_free(0, WADING_AT, code)
+    gb.write(5, 0x5D9D, b"\xCD" + ptr(WADING_AT), expect=b"\xCD" + ptr(0x14BF))
     for level, look in looks.items():
         layouts = bytes([LAYOUT_GROUPS[group_of(level)]])
         gb.write(4, 0x4C84 + 8 * (TILESETS + level),
@@ -267,17 +290,63 @@ def _rooms(gb, levels):
             under = key in levels.cellars
             gb.write(4, tilesets[group] + r, bytes([(CELLAR_TILESETS if under else TILESETS) + level]))
             gb.write(4, music[group] + r, bytes([MUS_CELLAR if under else MUSIC[level]]))
-            gb.write(1, properties[group] + r, bytes([0 if under else _properties(levels.rooms[key])]))
+            gb.write(1, properties[group] + r, bytes([0 if under else _properties(
+                levels.rooms[key], r & 0x7F == levels.world.levels[level][0x30])]))
 
 
-def _properties(room):
+WADING_AT = 0x3EC8
+WADING = """                        ; bc = y,x; carry if Link cannot be there
+    ld a,b
+    and $F0
+    ld l,a
+    ld a,c
+    swap a
+    and $0F
+    or l
+    ld l,a
+    ld h,$CE                    ; wRoomCollisions
+    ld a,(hl)
+    cp $10                      ; water, lava, pits
+    scf
+    ret z
+    jp $14CD                    ; checkGivenCollision_allowHoles
+"""
+
+
+def _moats(gb, looks):
+    """Give the ditches their colours. Those of lava are in the last palette of most
+    tilesets, together with plants that our rooms do not have. The water of Level 1's
+    tileset shares the purplish blue of its walls, so it gets that palette for itself."""
+    def last_palette(look):
+        header = int.from_bytes(gb.read(1, 0x6290 + 2 * look[4], 2), "little")
+        return int.from_bytes(gb.read(1, header + 1, 2), "little") + 5 * 8      # of 2-7
+
+    def colours(entry):
+        return gb.read(0x16, last_palette(gb.read(4, 0x4C84 + 8 * entry, 8)), 8)
+    red, blue = colours(LAVA_LOOK), colours(LOOKS[4])
+    for level, look in looks.items():
+        if MOAT[level] is LAVA:
+            gb.write(0x16, last_palette(look), red)
+    look = looks[1]
+    gb.write(0x16, last_palette(look), blue)
+    table = b"".join(t + (bytes(a & 0xF8 | 7 for a in c) if i in WATER else c)
+                     for i, (t, c) in enumerate(tileset_layout(gb, look[5])))
+    slot, at = OWN_TILES
+    gb.write(0x42, at, table + tileset_collisions(gb, look[5]))
+    looks[1] = look[:5] + bytes([slot]) + look[6:]
+
+
+def _properties(room, goal):
     """What the map screen and the compass know, and whether it is dark."""
     bits = sum(1 << n for n, side in enumerate(SIDES) if room["doors"][side] != "wall")
     if room["item"] == KEY:
         bits |= 0x10
-    if room["item"] == TRIFORCE:
+    if goal:
         bits |= 0x40
     return bits | 0x80 * room["dark"]
+
+
+FLOOR_SIGNS = 0x6881                      # where the map screen draws the list of floors
 
 
 def _dungeon_data(gb, levels):
@@ -296,6 +365,8 @@ def _dungeon_data(gb, levels):
             under[i] = r                      # so that the game can find itself there
         table += bytes([0xC5 + group, start, 2 * (level - 1), 1, 3, 0, 0, 0])
         plans += bytes(plan) + bytes(under)
+        at = FLOOR_SIGNS + 2 * level
+        gb.write(2, at + 1, gb.read(2, at, 1))        # one floor each, so the skull is beside it
     gb.write(1, 0x4CE5, table)
     gb.write(1, 0x4F41, plans)
 
@@ -312,6 +383,74 @@ def _shared_keys(gb):
         if gb.read(bank, addr, len(old)) != old:
             raise ValueError("the small key code is not where it was expected")
         gb.write(bank, addr, new)
+
+
+PLATES, PLATE_ROWS = 0x6C46, (0, 16, 32, 8, 24)      # the names on the dungeon map
+FONT = 0x4720                                         # bank $1C; 16 bytes a letter, 8x16
+
+
+def _names(gb):
+    """Write "Level n" on the name plate beside each map, in the game's own letters."""
+    first, end = gb.read(1, PLATES, 6), 0x628F
+    bank, at = first[0] & 0x3F, first[1] << 8 | first[2]
+    plates = [gb.read(1, PLATES + 6 * n, 6) for n in range(9)]
+    art = [decompress(gb, h[0], h[1] << 8 | h[2], 640) for h in plates]
+    for n, tiles in enumerate(art):
+        plate = [[0] * 64 for _ in range(40)]
+        for i in range(40):
+            row, col = PLATE_ROWS.index(i & ~7), i & 7
+            for y in range(8):
+                low, high = tiles[16 * i + 2 * y:16 * i + 2 * y + 2]
+                for x in range(8):
+                    plate[row * 8 + y][col * 8 + x] = (low >> 7 - x & 1) | (high >> 7 - x & 1) << 1
+        inside = [c for line in plate[9:31] for c in line[8:56]]
+        paper, ink = sorted(range(4), key=inside.count)[:1:-1]
+        for y in range(2, 38):                # the corners keep their ornament
+            for x in range(5, 59):
+                if 14 <= x < 50 or 9 <= y < 31 or y > 30 and 8 <= x < 56:
+                    plate[y][x] = paper
+        for i, letter in enumerate(f"Level {n + 1}".encode()):
+            for y, bits in enumerate(gb.read(0x1C, FONT + 16 * letter, 16)):
+                for x in range(8):
+                    if not bits >> 7 - x & 1:
+                        plate[12 + y][4 + 8 * i + x] = ink
+        out = bytearray(640)
+        for y, line in enumerate(plate):
+            for x, c in enumerate(line):
+                k = 16 * (PLATE_ROWS[y // 8] + x // 8) + 2 * (y & 7)
+                out[k] |= (c & 1) << 7 - (x & 7)
+                out[k + 1] |= (c >> 1) << 7 - (x & 7)
+        data = _compress(bytes(out))
+        if at + len(data) > end:
+            raise ValueError("no room for the names of the levels")
+        gb.write(bank, at, data)
+        gb.write(1, PLATES + 6 * n, bytes([0x40 | bank]) + at.to_bytes(2, "big"))
+        at += len(data)
+
+
+def _compress(data):
+    """The game's method 1: bytes, and copies from up to 32 bytes back."""
+    parts, i = [], 0
+    while i < len(data):
+        best = (0, 0)
+        for back in range(min(i, 32)):
+            n = 0
+            while i + n < len(data) and n < 255 and data[i + n] == data[i + n - 1 - back]:
+                n += 1
+            best = max(best, (n, -back))
+        n, back = best[0], -best[1]
+        if n < 2:
+            parts.append((0, data[i:i + 1]))
+            i += 1
+        else:
+            parts.append((1, bytes([(n - 1) << 5 | back] if n <= 8 else [back, n])))
+            i += n
+    out = b""
+    for i in range(0, len(parts), 8):
+        group = parts[i:i + 8]
+        out += bytes([sum(f << 7 - j for j, (f, _) in enumerate(group))])
+        out += b"".join(d for _, d in group)
+    return out
 
 
 # --- warps ------------------------------------------------------------------------
@@ -406,8 +545,10 @@ def _room_objects(levels, key, keeper):
     out += _monsters(room)
     if room["layout"] in SPITTING:
         out += foes.statues(STATUE)
-    if room["dark"]:
-        out += bytes([0xF8, 0x08, 0, 0])
+    if GANON in room["monsters"]:             # his room lights up for the fight
+        out += interaction(KEEPER, LIGHT, 0, 0)
+    elif room["dark"]:
+        out += bytes([0xF8, 0x08, 0, 0]) + interaction(KEEPER, DARK, 0, 0)
     if trigger in CLEAR | {BLOCK_DOOR}:
         for n, side in enumerate(SIDES):
             if room["doors"][side] == "shutter":
@@ -479,7 +620,7 @@ class Texts:
 HINT, BOMBS, HUNGRY, GATE = range(4)
 OLD_MAN, MOBLIN = (0x99, 0), (0x96, 0)
 PERSON_AT = 0x48, 0x78
-WHEN_CLEAR, PERSON, EXIT = 0x40, 0x80, 0x7F      # subids; the rest are items
+WHEN_CLEAR, PERSON, EXIT, LIGHT, DARK = 0x40, 0x80, 0x7F, 0x7E, 0x7D      # subids; the rest are items
 HUNDRED = 0x0C                                   # the game's number for 100 Rupees
 
 CODE = f"""
@@ -492,6 +633,10 @@ main:                       ; d = this object
     jp nz,person
     cp ${EXIT:x}
     jp z,exit
+    cp ${LIGHT:x}
+    jr z,light
+    cp ${DARK:x}
+    jr z,dark
 
     call $1956              ; an item: getThisRoomFlags
     and ${ITEM_FLAG:x}
@@ -538,6 +683,29 @@ make:
     ld (hl),a
 here:
     call $21FD              ; objectCopyPosition
+    jp $3AD9
+
+dark:                       ; any flame of the candle lights the room
+    ld a,({items.CANDLE_USED})
+    or a
+    ret z
+    ld a,($C4AB)
+    or a
+    ret nz
+    call $31FB
+    jp $3AD9
+
+light:                      ; a dark room, but not for long
+    ld a,($C4AB)            ; wPaletteThread_mode
+    or a
+    ret nz
+    ld e,$46
+    ld a,(de)
+    inc a
+    ld (de),a
+    cp 64
+    ret c
+    call $31FB              ; brightenRoom
     jp $3AD9
 
 exit:                       ; the piece takes Link outside

@@ -86,11 +86,11 @@ def test_extra_roms_are_checked(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="Ages"):
         bossart.choose(Nes(), None, ages=path)
     with pytest.raises(ValueError, match="Awakening"):
-        bossart.choose(Nes(), None, awakening=path)
+        bossart.choose(Nes(), None, style="nes", awakening=path)
     # a known version with something else in the place of the sprites
     monkeypatch.setattr(bossart, "AWAKENING_MD5S", [hashlib.md5(bytes(0x100000)).hexdigest()])
     with pytest.raises(ValueError, match="where they should be"):
-        bossart.choose(Nes(), None, awakening=path)
+        bossart.choose(Nes(), None, style="nes", awakening=path)
     with pytest.raises(ValueError, match="unknown"):
         bossart.choose(Nes(), None, style="snes")
 

@@ -123,6 +123,10 @@ class Tileset:
         self._square_corners()
         self.regions = [self._region(r) for r in range(0x80)]
         self._decorate()
+        for r in range(0x80):          # a marked rock slides over one patch of bare soil
+            for x, y in self._bare(r):
+                self.map[y][x] = self.nes[y][x]
+                self.patch.add((x, y))
         self._classify()
         # One metatile table per region; tile graphics are shared by all.
         self.metatiles = [{} for _ in REGION_PALETTES]
@@ -140,6 +144,29 @@ class Tileset:
 
     def _open(self, x, y):
         return (x, y) in self.doors or self.at(x, y) in WALKABLE
+
+    def reveal(self, room):
+        """Where in our rooms a screen's secret appears. The NES puts two stairs in the
+        middle of a cliff or a wood; ours are on the nearest ground beside it."""
+        kind, (x, y), _ = self.world.entrance(room)
+        x -= DROP + 1
+        ox, oy = room % 16 * W, room // 16 * ROWS
+        if kind == "push rock" and self.nes[oy + y][ox + x] not in GROUNDS:
+            x, y = next((a, b) for a, b in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1))
+                        if self.nes[oy + b][ox + a] in GROUNDS)
+        return x, y
+
+    def _bare(self, room):
+        entrance = self.world.entrance(room)
+        if not entrance or entrance[0] != "push rock":
+            return
+        ox, oy = room % 16 * W, room // 16 * ROWS
+        x, y = self.reveal(room)
+        yield ox + x, oy + y
+        for (x, y), kind in self.secret.items():
+            if kind == "push rock" and self.room_at(x, y) == room:
+                yield x, y - 1
+                yield x, y + 1
 
     def _close_sides(self):
         """Put back side walls that were lost with the dropped column.
@@ -503,14 +530,7 @@ class Tileset:
 
     def walkable(self, x, y):
         """Whether a square ends up open in the game."""
-        if self._false_wall(x, y):
-            return True
-        # An exit into something solid would trap Link. What is left of these after
-        # _square_corners: the raft docks, and the stairs out of the Lost Hills,
-        # whose screens do not loop yet.
-        return self._open(x, y) and all(
-            self.at(a, b) is None or self.room_at(a, b) == self.room_at(x, y) or self._leads(a, b)
-            for a, b in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))
+        return self._leads(x, y)
 
     def _square(self, x, y):
         """(can walk, can dig, four quarters)"""

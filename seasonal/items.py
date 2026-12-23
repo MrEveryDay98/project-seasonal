@@ -417,9 +417,56 @@ def _menu(gb, words):
     flag(RED_RING, 0x24, RED, 0, 0, name("Red Ring", "Quarters all harm."))
     flag(POTION, 0x20, BLUE, 0x21, BLUE, name("Blue Potion", "Saves you once."))
     flag(SECOND_DOSE, 0x20, RED, 0x21, RED, name("Red Potion", "Saves you twice."))
+    _last_page(gb, name("Triforce", "One piece of eight."))
     listing = b"".join(bytes([t, at, 1 + at_n]) for (t, at), at_n in
                        zip(SUBSCREEN, _slots()))
     gb.write(2, 0x5D70, (listing + b"\0").ljust(0x52, b"\0"), expect=b"\x54\x01\x00\x2E")
+
+
+def _last_page(gb, piece):
+    """The third page: the pieces of the Triforce and the way to save. Seasons kept its
+    essences there, the season and pieces of heart, and those are gone."""
+    a, b = (0xA0 + ICONS["triforce"][0] + i for i in (0, 1))
+    at = 0x7F80
+    code, _ = assemble(f"""
+        ld a,2                  ; the cursor on the right starts at, and keeps to, "save"
+        ld ($CBB9),a
+        ld b,8
+    each:
+        push bc
+        ld a,b
+        dec a
+        ld hl,$C6BB             ; wEssencesObtained
+        call $0205              ; checkFlag
+        jr z,next
+        pop bc
+        push bc
+        ld c,b
+        ld b,0
+        ld hl,$5C51             ; where the first one is drawn, less one entry
+        add hl,bc
+        add hl,bc
+        ld a,(hl+)
+        ld e,a
+        ld d,(hl)
+        ld hl,look
+        call $5CCF              ; drawTreasureDisplayDataToBg
+    next:
+        pop bc
+        dec b
+        jr nz,each
+        ld hl,$D0CD             ; where pieces of heart were counted
+        ld bc,$0606
+        call $5CB8              ; fillRectangleInTileMapWithMenuBlock
+        or 1
+        ret
+    look:
+        db {a},{GOLD},{b},{GOLD},$FF""", at)
+    gb.write_free(2, at, code)
+    gb.write(2, 0x5C1E, b"\xCD" + at.to_bytes(2, "little"), expect=b"\xCD\xF0\x58")
+    gb.write(2, 0x5C9D, bytes([piece] * 8), expect=bytes(range(1, 9)))
+    gb.write(2, 0x58F0, b"\xF6\x01\xC9", expect=b"\xFA\x50\xCC")      # no season
+    gb.write(2, 0x58D7, b"\x3E\x02" + bytes(8), expect=b"\x81\xE6\x03\xBB\x28\xFA")
 
 
 def _slots():
@@ -542,9 +589,9 @@ arrow:
     jr nc,wooden
     ld h,d
     ld l,$1B
-    ld (hl),{8 | STEEL}
+    ld (hl),{STEEL}
     inc l
-    ld (hl),{8 | STEEL}
+    ld (hl),{STEEL}
     ld l,$28
     ld (hl),$F8                 ; damage
     ld l,$3A
@@ -648,7 +695,7 @@ def _using(gb):
 
     # An arrow looks like the drawings: up, right, down, left.
     slot = 2 * ICONS["arrow"][0]
-    gb.write(0x3F, 0x63A3 + 3 * ARROW, bytes([SHEET, slot, 8 | GOLD]), expect=b"\0\0\0")
+    gb.write(0x3F, 0x63A3 + 3 * ARROW, bytes([SHEET, slot, GOLD]), expect=b"\0\0\0")
     pictures = 0x7F00                                   # bank 12, sprites as y, x, tile, flags
     up, across = (8, 4, 0), (8, 0, 2, 8, 8, 4)
     frames = [bytes([1, *up, 0]), bytes([2, *across[:3], 0, *across[3:], 0]),

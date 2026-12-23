@@ -3,7 +3,7 @@ import random
 
 import pytest
 
-from seasonal import caves, enemies  # noqa: E402
+from seasonal import caves, enemies, mapscreen  # noqa: E402
 from seasonal.art import decompress
 from seasonal.gbrom import GbRom
 from seasonal.tileset import compress_layouts, decompress_layout
@@ -112,3 +112,15 @@ def test_zora_needs_water_and_statues_become_armos():
     assert objects([], None, 8) == b"\xFF"
     assert objects([], water, 8) == bytes([0xF7, 3, 8, 0, 0, 0, 0xFF])
     assert objects([], statue) == bytes([0xF7, 1, 0x1D, 0, 0x4A, 4, 0xFF])
+
+
+
+def test_map_tile_choice():
+    sea, meadow = [mapscreen.WATER] * 49, [mapscreen.GRASS] * 49
+    shore = [mapscreen.WATER] * 21 + [mapscreen.PALE] * 28
+    tiles = {(1, 0): sea, (2, 0): meadow, (3, 0): shore}
+
+    def picture(classes):
+        return [[float(c == k) for k in range(5)] for c in classes]
+    assert mapscreen._best(picture(meadow), tiles) == (2, 0)
+    assert mapscreen._best(picture(sea[:28] + shore[28:]), tiles) == (3, 0)

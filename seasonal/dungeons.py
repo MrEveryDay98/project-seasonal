@@ -28,7 +28,7 @@ OBJECT_BANK = 0x11
 TILESETS, CELLAR_TILESETS = 0x36, 0x55      # Level n uses entry n past these
 # The Seasons dungeon each level takes its looks from, as an entry of the game's
 # tileset table, and its music.
-LOOKS = {1: 0x39, 2: 0x41, 3: 0x37, 4: 0x36, 5: 0x3A, 6: 0x3C, 7: 0x3E, 8: 0x40, 9: 0x44}
+LOOKS = {1: 0x39, 2: 0x41, 3: 0x37, 4: 0x36, 5: 0x3A, 6: 0x3C, 7: 0x3E, 8: 0x3B, 9: 0x44}
 CELLAR_LOOKS = 0x57, 0x3D
 MUSIC = {1: 0x13, 2: 0x14, 3: 0x15, 4: 0x16, 5: 0x17, 6: 0x18, 7: 0x19, 8: 0x1A, 9: 0x1C}
 MUS_CELLAR = 0x2F
@@ -38,8 +38,9 @@ STEP = dict(N=-16, E=1, S=16, W=-1)
 DOOR_AT = dict(N=(7, 0), E=(14, 5), S=(7, 10), W=(0, 5))
 WALL, OUTER = 0xB0, (0xB8, 0xB9, 0xBA, 0xBB)
 FLOOR, BLOCK, STATUE = 0xA0, 0x1D, 0x26
-# What only the stepladder crosses: (its squares, the tileset whose colours it has).
-WATER, LAVA = ((0xFD,), 0x36), ((0x61, 0x62, 0x63, 0x64, 0x65), 0x41)
+# What only the stepladder crosses: red squares on the NES in Levels 5, 6 and 9.
+WATER, LAVA = (0xFD,), (0x61, 0x62, 0x63, 0x64, 0x65)
+LAVA_LOOK = 0x41                          # the tileset whose lava is red
 MOAT = {1: WATER, 2: WATER, 3: WATER, 4: WATER, 5: LAVA, 6: LAVA, 7: WATER, 8: WATER, 9: LAVA}
 STAIRS, HIDDEN_STAIRS, PUSH_BLOCK, FIRE, TORCH = 0x45, 0x43, 0x1C, 0x09, 0x08
 CRACKED, LOCKED, SHUTTER, WALL_TORCH = 0x30, 0x70, 0x78, 0xBC
@@ -206,7 +207,7 @@ class Levels:
         self.start = {n: (group_of(n), 0x80 | world.levels[n][0x2F]) for n in range(1, 10)}
         self.layouts, self.places = {}, {}
         for key, room in self.rooms.items():
-            grid, self.places[key] = room_layout(room, self.doors_of(key), MOAT[self.level_of[key]][0],
+            grid, self.places[key] = room_layout(room, self.doors_of(key), MOAT[self.level_of[key]],
                                                 key in self.start.values())
             self.layouts[key] = b"".join(bytes(row) for row in grid)
         for key, room in self.cellars.items():
@@ -286,15 +287,15 @@ def _rooms(gb, levels):
 
 
 def _moats(gb, looks):
-    """Give the ditches the right blue or red. The colours are in the last palette of
+    """Make the lava red. Its colours are in the last palette of
     most tilesets, together with plants that our rooms do not have."""
     def last_palette(look):
         header = int.from_bytes(gb.read(1, 0x6290 + 2 * look[4], 2), "little")
         return int.from_bytes(gb.read(1, header + 1, 2), "little") + 5 * 8      # of 2-7
-    colours = {at: gb.read(0x16, last_palette(gb.read(4, 0x4C84 + 8 * at, 8)), 8) for _, at in (WATER, LAVA)}
+    red = gb.read(0x16, last_palette(gb.read(4, 0x4C84 + 8 * LAVA_LOOK, 8)), 8)
     for level, look in looks.items():
-        if level in (5, 6, 8, 9):
-            gb.write(0x16, last_palette(look), colours[MOAT[level][1]])
+        if MOAT[level] is LAVA:
+            gb.write(0x16, last_palette(look), red)
 
 
 def _properties(room, goal):

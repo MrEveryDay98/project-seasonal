@@ -13,7 +13,7 @@ import sys
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
 from playtest import COLLISION, HEALTH, ITEM_B, TEXT_ACTIVE, Game  # noqa: E402
-from seasonal.dungeons import (CELLAR_ITEM_AT, DOOR_AT, LADDERS, NOTHING, SIDES, STEP, TRIFORCE,  # noqa: E402
+from seasonal.dungeons import (BLOCK_DOOR, BLOCK_STAIRS, CELLAR_ITEM_AT, DOOR_AT, LADDERS, NOTHING, SIDES, STEP, TRIFORCE,  # noqa: E402
                                Levels, fit, person)
 from seasonal.items import ITEMS  # noqa: E402
 from seasonal.nesrom import NesRom  # noqa: E402
@@ -150,6 +150,8 @@ def check_room(g, key):
     g.close_text()
     if room["item"] in ITEMS and room["item"] not in (NOTHING, TRIFORCE):
         g.check(f"{name}: item {room['item']:02x}", g.take_item(key) or g.take_item(key))
+    if "block" in levels.places[key]:
+        check_block(g, key, name)
     for side in SIDES:
         if levels.doors_of(key)[side] != "open" or start and side == "S":
             continue
@@ -163,6 +165,35 @@ def check_room(g, key):
                 break
         g.check(f"{name}: walk {side}", there)
         g.close_text()
+
+
+def check_block(g, key, name):
+    """Push the block once the monsters are gone, and see what it opens."""
+    levels, m = g.levels, g.gb.memory
+    x, y = levels.places[key]["block"]
+    grid, room = levels.layouts[key], levels.rooms[key]
+    def free(x, y):
+        return 0 < x < 14 and 0 < y < 10 and grid[y * 16 + x] == 0xA0
+    for button, dx, dy in (("left", -1, 0), ("right", 1, 0), ("up", 0, -1), ("down", 0, 1)):
+        if free(x + dx, y + dy) and free(x - dx, y - dy):
+            break
+    else:
+        g.check(f"{name}: the block has nowhere to go", False)
+        return
+    g.enter(*key)
+    g.close_text()
+    g.clear(30)
+    g.place((y - dy) * 16 + 8, (x - dx) * 16 + 8)
+    g.press(button, hold=60, wait=90)
+    g.check(f"{name}: the block moves", m[0xCF00 + y * 16 + x] != 0x1C)
+    if room["trigger"] == BLOCK_DOOR:
+        for n, side in enumerate(SIDES):
+            if room["doors"][side] == "shutter":
+                dx, dy = DOOR_AT[side]
+                g.check(f"{name}: the block opens {side}", m[0xCF00 + dy * 16 + dx] == 0xA0)
+    if room["trigger"] == BLOCK_STAIRS:
+        x, y = levels.places[key]["stairs"][0]
+        g.check(f"{name}: the block uncovers the stairs", m[0xCF00 + y * 16 + x] in (0x44, 0x45, 0x46, 0x47))
 
 
 def check_cellar(g, key):

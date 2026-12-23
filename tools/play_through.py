@@ -18,10 +18,9 @@ import os
 import sys
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
-from check_caves import FLAGS as CAVE_FLAGS, RUPEES  # noqa: E402
 from check_dungeons import (BUTTON, CANDLE_LEVEL, ENEMIES, KEYS, MAX_BOMBS, NEAR,  # noqa: E402
                             OWNED, PIECES, push, push_way)
-from check_foes import BLOW, BOSSES, BOW, FEED, FLUTE, SHOTS, WAY, Arena, fight  # noqa: E402
+from check_foes import BLOW, BOSSES, FEED, FLUTE, ITEM_A, SHOTS, WAY, Arena, fight, targets  # noqa: E402
 from check_foes import GANON as BY_SILVER  # noqa: E402
 from check_map import restart  # noqa: E402
 from check_secrets import Player, act  # noqa: E402
@@ -59,7 +58,7 @@ def goods(levels, level):
 
 def expected(levels, level):
     """What Link has when he sets out for a level: (treasures, sword, hearts)."""
-    got = [n for n in ERRANDS.get(level, ())] * 0
+    got = []
     for n in range(1, level):
         got += ERRANDS.get(n, []) + goods(levels, n)
     treasures = {ITEMS[n].treasure for n in got
@@ -124,6 +123,33 @@ class Locks:
                 go(opened | {lock})
         go(frozenset())
         return stuck
+
+    def one_way(self):
+        """Rooms that may leave no way back to the entrance without a key or a bomb, once
+        Link has come in by one door."""
+        doors = self.levels.doors_of
+        shut = []
+        for k in self.rooms:
+            for side in SIDES:
+                came = k[0], k[1] + STEP[side]
+                kind = doors(k)[side]
+                if came not in self.rooms or kind == "wall":
+                    continue
+                there, todo = set(), [k]
+                while todo:
+                    q = todo.pop()
+                    if q in there:
+                        continue
+                    there.add(q)
+                    todo += self.stairs.get(q, [])
+                    for s in SIDES:
+                        to, way = (q[0], q[1] + STEP[s]), doors(q)[s]
+                        if to in self.rooms and (way == "open" or way == "shutter" and may_open(self.levels, q)
+                                                 or (q, s) == (k, side) and way != "shutter"):
+                            todo.append(to)
+                if self.start not in there:
+                    shut.append(f"{came[1] & 127:02x}>{k[1] & 127:02x}")
+        return shut
 
     def wise(self, opened, extra):
         """The locks to open next that still let every room be reached; `extra` keys
@@ -506,8 +532,6 @@ class Hero(Arena):
             self.need(f"{name}: {ITEMS[need].name} for {kind.name}", self.has(need))
         ids = {kind.id} | {0x76: {0x77}}.get(kind.id, set())
         self.shots = []
-        others = [a for a in range(0xD080, 0xE080, 0x100) if self.m[a] and self.m[a + 1] not in ids]
-        del others
         left = int("block" in self.levels.places[self.here])
         self.need(f"{name}: {kind.name} beaten ({self.m[ENEMIES]} there)", fight(self, n, ids, left))
         self.gb.tick(30, True)
@@ -524,8 +548,15 @@ class Hero(Arena):
     def finish(self):
         """Zelda, the credits, the title screen, and on with the finished file."""
         m = self.m
-        fires = {DUNGEON_KINDS[0x3F].id}
-        self.need("the fires are put out", fight(self, 0x3F, fires, 0))
+        fire = {DUNGEON_KINDS[0x3F].id}
+        for _ in range(60):                          # from below, for beside them is Zelda
+            if not (fires := targets(self, fire)):
+                break
+            y, x = self.at(max(fires, key=lambda a: self.at(a)[0]))
+            m[ITEM_A] = items.SWORD
+            self.stand(min(y + 18, 0x98), x, 0)
+            self.press("a", wait=24)
+        self.need(f"the fires are put out ({len(fires)} left)", not fires and not m[TEXT_ACTIVE])
         self.place(0x90, 0x78)
         self.press("up", hold=70, wait=30)
         before = self.inventory()
@@ -602,6 +633,8 @@ def main():
         if n < 9 and (traps := Locks(levels, n).traps()):         # Level 8 holds the key to all locks
             print(f"note  Level {n}: keys can run out in {len(traps)} ways, such as "
                   f"{' '.join(min(traps, key=len))}")
+        if (shut := Locks(levels, n).one_way()):
+            print(f"note  Level {n}: no way back but with a key, a bomb or by saving: {' '.join(shut)}")
     for failures, _, notes in results:
         print("\n".join(["note  " + n for n in notes] + ["FAIL  " + f for f in failures]))
     failed = sum(len(r[0]) for r in results)

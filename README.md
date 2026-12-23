@@ -29,9 +29,13 @@ can choose something else:
     --ages ROM              # Patra, the book and the bait: from Oracle of Ages, US, MD5 c4639cc61c049e5a085526bb6cac03bb
     --awakening ROM         # Lanmola, the rod and the letter: from Link's Awakening DX, US, MD5 7351daa3c0a91d8f6fe2fbcca6182478
 
-The last two need those ROMs, are optional and can be combined; they only change how
-those bosses and items look. Version 1.2 of Link's Awakening DX was tested; 1.0 and 1.1 are accepted
+The last two need those ROMs, are optional and can be combined; they change how
+those bosses and items look, and add music. Version 1.2 of Link's Awakening DX was tested; 1.0 and 1.1 are accepted
 if their sprites are in the same place. The builder prints what it used.
+
+The same ROMs add their music as a choice. `--settings music=nes,sound=nes` starts a new
+cartridge with the NES music and sounds; `music` can be seasons, nes, ages or awakening,
+`sound` seasons or nes.
 
 Other commands inspect the NES data:
 
@@ -54,6 +58,7 @@ Add `--quest 2` for the second quest.
     python tools/dungeon_map.py build/seasonal.gbc 1 level1.png   # a picture of a whole level
     python tools/check_map.py build/seasonal.gbc      # the same
     python tools/check_title.py build/seasonal.gbc    # the title screen
+    python tools/check_sound.py path/to/nes.nes build/seasonal.gbc   # music and sounds; needs py65
     python tools/check_rooms.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc
 
 `playtest.py` starts a new game, gets the sword and walks between rooms; `check_rooms.py`

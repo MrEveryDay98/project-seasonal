@@ -6,7 +6,7 @@ STEP = 64 / 59.73                             # clocks of the envelopes in a tic
 
 class Chip:
     def __init__(self):
-        self.regs = {}
+        self.regs = {0x1A: 0x80}              # the engine leaves the wave channel on
         self.age = [0] * 4                    # ticks since the last start
         self.on = [False] * 4
         self.wave = bytes(16)

@@ -196,7 +196,10 @@ def install(gb, rom, ages=None, awakening=None):
     if ages:
         songs[AGES] = _ages(ages, library)
     if awakening:
-        songs[AWAKENING] = _awakening(awakening, library, waveforms)
+        try:
+            songs[AWAKENING] = _awakening(awakening, library, waveforms)
+        except ValueError as e:               # another version than 1.2: build without it
+            print(f"no music from Link's Awakening: {e}")
 
     def table(numbers, size):
         return bytes(numbers.get(n, 0) for n in range(size))

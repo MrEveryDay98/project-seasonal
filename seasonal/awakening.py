@@ -274,9 +274,18 @@ def _events(channel, ticks, waveform):
     return voices.merge(out) if channel != WAVE else out
 
 
+def _begin(played):
+    """A song that is played once, from its first tone on: the ending waits for its pictures."""
+    if any(loop is not None for _, loop in played.values()):
+        return played
+    first = min(at for ticks, _ in played.values() for at, t in enumerate(ticks)
+                if t.get("start") and t["env"] & 0xF0)
+    return {n: (ticks[first:], None) for n, (ticks, _) in played.items()}
+
+
 def song(rom, bank, index, waveform):
     """[Voice]. `waveform(16 bytes)` gives the number under which our engine knows them."""
     data = rom[bank * BANK_SIZE:(bank + 1) * BANK_SIZE]
     return [Voice(CHANNELS[n], _events(n, ticks, lambda at: waveform(data[at - 0x4000:at - 0x3FF0])),
                   len(ticks), loop)
-            for n, (ticks, loop) in play(rom, bank, index).items()]
+            for n, (ticks, loop) in _begin(play(rom, bank, index)).items()]

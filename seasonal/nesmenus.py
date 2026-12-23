@@ -18,6 +18,7 @@ BLUE, RED, ORANGE, GREY = 0x12, 0x16, 0x27, 0x00
 FRAME = BLUE, RED, WHITE, BLACK            # the usual palette of these screens
 LINE, STRESS, INK, VOID = range(4)         # and what its colours are for
 MAP, ATTR = 0xD000, 0xD400                 # work memory bank 4
+BOX = 3, 14                                # first and last line of the boxes on the status bar
 LOW = 0x9000                               # where tile 0 is
 
 FONT = 0x7F                                # bank for the letters and the pictures of items
@@ -88,19 +89,26 @@ class Tiles:
     def bracket(self, c, behind=False):
         """A letter beside the box of a button: its tile with the upper part of the bracket,
         that with the lower part, and what both reach into the next tiles. For all that to
-        fit, the strokes of the letter lose a dot. `behind`: the letter comes after."""
-        rows = [[row[i] for i in (0, 2, 3, 4, 6)] for row in dots(self.letter(c))]
-        side, wide = [LINE] * 2, len(rows[0])
-        top = [x for x in range(8) if dots(self.frame("tr"))[x][0] == LINE]
-        low = [y for y in range(8) if dots(self.frame("br"))[y][0] == LINE]
-        no = [VOID] * 2
-        upper = [row + [VOID] + (side if y >= top[0] else no) for y, row in enumerate(rows)]
-        lower = [[VOID] * (wide + 1) + (side if y <= low[-1] else no) for y in range(8)]
+        fit, the strokes of the letter lose a dot and the bracket has thin lines: a bomb
+        fills its square from side to side. `behind`: the letter comes after, and before it is
+        no room for more than the upright."""
+        letter = [[row[i] for i in (0, 2, 3, 4, 6)] for row in dots(self.letter(c))] + [[VOID] * 5] * 8
+        rows = [strokes + [VOID] + self._edge(y) for y, strokes in enumerate(letter)]
         if behind:
-            upper = [row[6:] + [VOID] + row[:5] for row in upper]
-            lower = [row[6:] + row[:6] for row in lower]
-        return [tile(upper), tile(lower)] + [
-            tile([(side if y in level else no) + [VOID] * 6 for y in range(8)]) for level in (top, low)]
+            rows = [[row[6], VOID] + row[:5] + [VOID] for row in rows]
+        arms = [[LINE if y in BOX else VOID] + [VOID] * 7 for y in range(16)]
+        return [tile(part) for part in (rows[:8], rows[8:], arms[:8], arms[8:])]
+
+    @staticmethod
+    def _edge(y):
+        """The upright of a bracket and the beginning of its arms, in a line of the status bar."""
+        return [LINE if BOX[0] <= y <= BOX[1] else VOID, LINE if y in BOX else VOID]
+
+    def bracket_end(self):
+        """The other side of the box, upper and lower tile, and an upright between two boxes."""
+        rows = [[self._edge(y)[1]] * 2 + [self._edge(y)[0]] + [VOID] * 5 for y in range(16)]
+        between = tile([[VOID] * 3 + [LINE] + [VOID] * 4] * 8)
+        return tile(rows[:8]), tile(rows[8:]), between
 
     def sign(self, text, width, ink=INK, left=None, high=4):
         """A word on black, `width` tiles wide and two high; upper and lower tile by turns."""
@@ -150,10 +158,10 @@ def hud(gb, t):
     out = [t.black] * 32
     out[0x03], out[0x04] = old[0x30:0x40], old[0x40:0x50]      # arrows, which fit as they are
     out[0x05], out[0x06], out[0x1C], out[0x1D] = t.bracket("B")
-    out[0x08], out[0x07] = t.bracket("A")[0], t.frame("v")
+    out[0x08] = t.bracket("A")[0]
     out[0x1E], out[0x1F] = t.bracket("A", behind=True)[:2]
     out[0x09] = t.take(RUPEE, TWO_COLOURS)
-    out[0x0A], out[0x1A] = t.frame("br"), t.frame("tr")
+    out[0x1A], out[0x0A], out[0x07] = t.bracket_end()
     out[0x0B] = tile(empty)
     out[0x0C:0x0F] = quarters
     out[0x0F] = tile([[STRESS if d else VOID for d in row] for row in heart])

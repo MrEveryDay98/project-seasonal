@@ -40,11 +40,14 @@ def test_a_sign_is_as_wide_as_asked_even_when_its_word_is_moved_over():
 
 def test_letter_and_bracket_fit_in_one_tile():
     upper, lower, *arms = (nestiles.dots(data) for data in letters().bracket("B"))
-    assert all(row[5] == nesmenus.VOID for row in upper + lower)            # they do not touch
-    assert all(row[6:] == [nesmenus.LINE] * 2 for row in upper[3:] + lower[:5])
-    assert all(any(nesmenus.LINE in row for row in arm) for arm in arms)
+    rows, first, last = upper + lower, *nesmenus.BOX
+    assert all(row[5] == nesmenus.VOID for row in rows)                    # they do not touch
+    assert all((row[6] == nesmenus.LINE) == (first <= y <= last) for y, row in enumerate(rows))
+    # a bomb is as wide as its square and in lines 6 to 13: the bracket leaves it free
+    assert all(row[7] == nesmenus.VOID and set(arm) == {nesmenus.VOID}
+               for row, arm in list(zip(rows, arms[0] + arms[1]))[6:14])
     behind = nestiles.dots(letters().bracket("B", behind=True)[0])
-    assert all(row[2] == nesmenus.VOID for row in behind) and behind[4][:2] == [nesmenus.LINE] * 2
+    assert all(row[1] == row[7] == nesmenus.VOID for row in behind) and behind[4][0] == nesmenus.LINE
 
 
 def test_a_joint_leaves_by_the_sides_asked_for():

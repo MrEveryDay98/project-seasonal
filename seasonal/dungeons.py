@@ -264,6 +264,11 @@ def install(gb, world, ts, start):
     return levels
 
 
+def monsters(world):
+    """(group, room, the NES numbers of its monsters) for every room of the levels."""
+    return [(*key, room["monsters"]) for key, room in Levels(world).rooms.items()]
+
+
 def _rooms(gb, levels):
     looks = {n: gb.read(4, 0x4C84 + 8 * i, 8) for n, i in LOOKS.items()}
     cellar = gb.read(4, 0x4C84 + 8 * CELLAR_LOOKS[0], 8)

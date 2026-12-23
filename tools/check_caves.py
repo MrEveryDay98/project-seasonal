@@ -14,14 +14,15 @@ from pyboy import PyBoy
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
 from playtest import COLLISION, HEALTH, LAYOUT, SWORD_LEVEL, TEXT_ACTIVE, Game  # noqa: E402
-from seasonal import caves  # noqa: E402
+from seasonal import caves, pause  # noqa: E402
 from seasonal.items import ITEMS  # noqa: E402
 from seasonal.nesrom import NesRom  # noqa: E402
 from seasonal.tileset import DOORS, FIRST_CAVE  # noqa: E402
 from seasonal.world import World  # noqa: E402
 
 INVINCIBLE = 0xD02B
-MENU_PAGE = 0xCBCF
+MENU_PAGE, MENU_CURSOR = 0xCBCF, 0xCBD1
+SHIELD_LEVEL = 0xC6A9
 RUPEES, TREASURES, FLAGS = 0xC6A5, 0xC692, 0xCA00
 SMALL_KEYS = 0xC66E                     # one count for all levels
 
@@ -63,9 +64,13 @@ class Caves(Game):
     def save_and_reload(self):
         """Save from the menu, switch the machine off, and take the file up again."""
         self.press("start", wait=90)
-        while self.gb.memory[MENU_PAGE] != 2:
+        while self.gb.memory[MENU_PAGE] != 1:
             self.press("select", wait=60)
-        self.press("left", wait=30)             # from the first piece to SAVE
+        while self.gb.memory[MENU_CURSOR] > 4:
+            self.press("up", wait=30)
+        self.press("up", wait=30)               # over the top to the Triforce or SAVE
+        if self.gb.memory[MENU_CURSOR] != pause.SAVING:
+            self.press("right", wait=30)
         self.press("a", wait=60)
         self.press("down", wait=20)
         self.press("a", wait=200)
@@ -191,10 +196,11 @@ def wares(g, world, check):
     shield, bombs, arrows, letter, potion = (ITEMS[i].treasure for i in (0x1C, 0, 8, 0x15, 0x1F))
 
     g.warp_in(where[0x1D][0])
-    check("poor: no sale", g.ask(left - 4) == 0 and not g.has(shield))
+    check("poor: no sale", g.ask(left - 4) == 0 and m[SHIELD_LEVEL] == 1)
     g.rupees = 400
     check("no thanks: no sale", g.ask(middle, yes=False) == 0 and not g.has(bombs))
-    check("a shield for 130", g.ask(left - 4) == 130 and g.has(shield))
+    check("a shield for 130", g.ask(left - 4) == 130 and m[SHIELD_LEVEL] == 2
+          and shield not in m[0xC680:0xC692])
     check("only one shield", g.ask(left - 4) == 0)
     check("bombs for 20, twice", g.ask(middle) + g.ask(middle) == 40 and g.has(bombs))
     check("arrows for 80", g.ask(right) == 80 and g.has(arrows))

@@ -78,6 +78,42 @@ for level in (1, 2):
         check(f"shield {level}, {kind}: {'stopped only from the side he faces' if blocks else 'not stopped'}", good)
         if not good:
             print({f"faces {FACES[f]}, shot from {FACES[s]}": "hurt" if h else "safe" for (f, s), h in result.items()})
+
+# --- not with his hands full ------------------------------------------------------
+UP_NOW = 0xCC89
+m[0xC692] |= 1 << 5 | 1 << 6                   # sword and boomerang
+m[0xC680], m[0xC681], m[0xC6AC], m[0xC6B1] = 6, 5, 1, 1
+gb.tick(30, True)
+for what, button in (("swings the sword", "a"), ("throws the boomerang", "b")):
+    g.place(Y, X)
+    g.press("up", hold=2, wait=8)
+    before = m[UP_NOW]
+    gb.button_press(button)
+    seen = []
+    for i in range(120):
+        gb.tick(1, True)
+        seen.append(m[UP_NOW])
+        if i == 3:
+            gb.button_release(button)
+    down = [i for i, v in enumerate(seen) if not v]
+    check(f"the shield is down for a moment when he {what}: {len(down)} frames",
+          before and 4 < len(down) < 30 and seen[-1])
+    check("and up again right after", down == list(range(down[0], down[-1] + 1)))
+
+# --- a Like Like eats the magical shield only ----------------------------------------
+m[0xC680] = m[0xC681] = 0                     # empty hands: he must not beat it
+for level in (2, 1):
+    m[LEVEL] = level
+    g.heal()
+    m[0xD080:0xD0C0] = [0] * 64
+    m[0xD081], m[0xD08B], m[0xD08D], m[0xD080] = 0x24, Y, X + 24, 1
+    g.place(Y, X)
+    for i in range(900):
+        gb.tick(1, True)
+        if i % 60 == 0:
+            g.press("a", hold=1, wait=1)       # he says so when he has eaten one
+            g.heal()
+    check(f"after a Like Like, shield {level} is 1, and Link has it", m[LEVEL] == 1 and m[0xC692] & 2)
 g.close()
 print(f"{failed} failed")
 sys.exit(bool(failed))

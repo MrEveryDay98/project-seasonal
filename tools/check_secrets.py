@@ -21,6 +21,7 @@ from seasonal.tileset import DROP, FIRST_CAVE, WATER_IDS, Tileset  # noqa: E402
 from seasonal.world import World  # noqa: E402
 
 TREASURES, FLAGS, REFRESH, BOMB_COUNT = 0xC692, 0xC900, 0xCBEA, 0xC6AA
+SMALL_KEYS = 0xC66E
 CANDLE_LEVEL, SWORD_LEVEL, ESSENCES, HURT, KNOCKED = 0xC6AE, 0xC6AC, 0xC6BB, 0xD025, 0xD02D
 STEPS = {"up": (16, 0), "down": (-16, 0), "left": (0, 16), "right": (0, -16)}   # where from
 STATUES = (0x1C, 0x34, 0x3D, 0x4E, 0x24)
@@ -435,9 +436,32 @@ def using(roms):
     return g
 
 
+def locks(roms):
+    """The magical key, at the first door of Level 1."""
+    g = Player(roms)
+    m = g.gb.memory
+
+    def push():
+        g.peace()
+        g.place(0x18, 0x78)
+        g.press("up", hold=80, wait=80)
+        g.read()
+        return g.state[1]
+    for i, v in enumerate((0x84, 0xF3, 0, 0x57, 3)):
+        m[0xCC63 + i] = v
+    g.gb.tick(150, True)
+    g.read()
+    g.check("without a key the door stays shut", push() == 0xF3)
+    m[SMALL_KEYS] = 1
+    g.give(0x0B)
+    g.check("the magical key opens it", push() == 0xE3)
+    g.check("and uses up no small key", m[SMALL_KEYS] == 1)
+    return g
+
+
 PARTS = 8
 JOBS = [(opening, i, PARTS) for i in range(PARTS)] + [
-    (idle,), (lying,), (sailing,), (mazes,), (wind,), (bag,), (using,)]
+    (idle,), (lying,), (sailing,), (mazes,), (wind,), (bag,), (using,), (locks,)]
 
 
 def work(job):

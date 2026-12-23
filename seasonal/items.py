@@ -630,9 +630,28 @@ def _using(gb):
     gb.write(7, 0x6461 + 2 * ARROW, word(lists + 8))
 
 
+def _locks(gb):
+    """With the magical key, locks open and no key is used up. Seasons does the same during
+    a certain date; its question about that is replaced by ours."""
+    at = 0x7FA0
+    code, _ = assemble(f"""
+        push bc
+        ld a,{MAGIC_KEY}
+        call $1717              ; carry if Link has it
+        sbc a,a
+        pop bc
+        ret""", at)
+    gb.write_free(6, at, code)
+    # ld a,(a global flag); call checkGlobalFlag; before "ret nz"
+    if gb.read(6, 0x433B, 1) != b"\x3E" or gb.read(6, 0x4340, 5) != b"\xC0\xFA\x55\xCC\xFE":
+        raise ValueError("the key code is not where it was expected")
+    gb.write(6, 0x433B, b"\xCD" + at.to_bytes(2, "little") + b"\0\0")
+
+
 def install(gb, nes):
     words = Words(gb)
     _pictures(gb, nes)
     _objects(gb, words)
     _menu(gb, words)
     _using(gb)
+    _locks(gb)

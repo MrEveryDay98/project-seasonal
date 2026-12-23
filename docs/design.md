@@ -153,13 +153,15 @@ hand out the same things. Better kinds are never replaced by worse ones.
 
 | NES item | Here |
 |---|---|
-| swords, shields, boomerangs, bombs, rod, bracelet, recorder, meat, letter, keys, map, compass, rupees, hearts | the Seasons item nearest to it |
+| swords, shields, boomerangs, bombs, rod, bracelet, recorder, letter, keys, map, compass, rupees, hearts | the Seasons item nearest to it |
 | candle | throws one flame, an ember seed's: blue once a screen, red as often as you like. Needs no seeds and opens no seed menu |
 | bow and arrows | an arrow costs a rupee and needs both bow and arrows; silver ones do twice the harm |
 | rod | swings, and shoots a beam; with the book the beam burns where it hits |
 | rings | half and a quarter of the harm, and a blue or red tunic. They are worn at once; the ring menu is not used |
 | potions | save Link once or twice when his hearts run out, like Seasons' own potion, instead of being drunk from the menu |
-| raft, ladder, book, silver arrows, magic key and others without a counterpart | treasure flags that Seasons leaves unused, saved with the file |
+| magical key | opens locked doors and uses up no small keys (hook at 06:433B) |
+| meat | only feeds the hungry Goriya; monsters do not come for it |
+| raft, ladder, book, silver arrows and others without a counterpart | treasure flags that Seasons leaves unused, saved with the file |
 | Triforce pieces | Seasons' essences, in the menu too |
 
 - Pictures: `ICONS` is the one table that says where each comes from. Candle, bow, arrows,

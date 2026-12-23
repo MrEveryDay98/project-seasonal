@@ -9,11 +9,12 @@ from Seasons may be left anywhere. Exits non-zero if something is wrong.
 """
 import os
 import sys
+from collections import Counter
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from PIL import Image
 
-from playtest import Game
+from playtest import TEXT_ACTIVE, Game
 from seasonal import caves, dungeons, nesrooms, options
 from seasonal.gbrom import GbRom
 from seasonal.nescolors import rgb555
@@ -38,8 +39,8 @@ class Screen:
         words = [raw[i] | raw[i + 1] << 8 for i in range(0, 64, 2)]
         self.colours = [tuple(c >> s & 31 for s in (0, 5, 10)) for c in words]
 
-    def tile(self, column, row):
-        """Eight rows of eight colours, 0-31 each."""
+    def dots(self, column, row):
+        """Eight rows of eight dots, 0-3 each, and their palette."""
         n, a = self.map[row * 32 + column], self.attr[row * 32 + column]
         at = n * 16 + (0 if n >= 0x80 else 0x1000)
         data = self.tiles[a >> 3 & 1][at:at + 16]
@@ -49,7 +50,12 @@ class Screen:
             rows = [r[::-1] for r in rows]
         if a & 0x40:
             rows = rows[::-1]
-        return [[self.colours[(a & 7) * 4 + d] for d in r] for r in rows]
+        return rows, a & 7
+
+    def tile(self, column, row):
+        """The same as colours, 0-31 each."""
+        rows, palette = self.dots(column, row)
+        return [[self.colours[palette * 4 + d] for d in r] for r in rows]
 
     def picture(self, columns, rows):
         im = Image.new("RGB", (8 * columns, 8 * rows))
@@ -83,6 +89,10 @@ def go(game, group, room, y=0x58, x=0x78):
         m[0xCC63 + i] = v
     game.heal()
     game.gb.tick(110 + SETTLE, True)
+    for _ in range(12):
+        if not m[TEXT_ACTIVE]:
+            break
+        game.press("a", wait=20)
     return (m[0xCC49], m[0xCC4C]) == (group, room)
 
 
@@ -129,7 +139,7 @@ def check_levels(game, world, levels, out):
         level = levels.level_of[group, r]
         name = f"Level {level} room {r & 0x7F:02x}"
         cellar = (group, r) in levels.cellars
-        if not go(game, group, r, *((0x18, 0x28) if cellar else (0x58, 0x78))):
+        if not go(game, group, r, *((0x18, 0x28) if cellar else (0x98, 0x38))):
             wrong.append(f"{name} did not load")
             continue
         screen = Screen(game.gb)
@@ -183,6 +193,9 @@ KNOWN = {}
 def leftovers(screen, world, columns, rows):
     """Tiles in view that are not the NES's."""
     if not KNOWN:
+        candle = nesrooms.Sheet({})
+        nesrooms.drawn_candle(candle, world.rom, 0)
+        KNOWN.update((shape(nesrooms.dots(t)), True) for t in candle.tiles.values())
         from seasonal import items
         from seasonal.nestiles import dots
         for overworld in (False, True):
@@ -193,7 +206,7 @@ def leftovers(screen, world, columns, rows):
     out = []
     for y in range(2 * rows):
         for x in range(2 * columns):
-            if shape(screen.tile(x, y)) not in KNOWN:
+            if shape(screen.dots(x, y)[0]) not in KNOWN:
                 out.append(f"unknown tile at {x},{y}")
     return out
 
@@ -216,8 +229,8 @@ def main():
         if not PARTS or part in PARTS:
             wrong += check()
     game.close()
-    for w in wrong[:20]:
-        print("  wrong:", w)
+    for where, n in Counter(w.split(":")[0].rsplit(" ", w.count(",") and ":" not in w)[0] for w in wrong).items():
+        print(f"  wrong: {where}: {n}, such as {next(w for w in wrong if w.startswith(where))}")
     print("ok" if not wrong else f"{len(wrong)} wrong")
     sys.exit(bool(wrong))
 

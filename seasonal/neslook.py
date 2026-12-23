@@ -230,6 +230,14 @@ square:                     ; a: a square that appears at hFF8C; hl = its eight 
     ret z
     ld a,b
     jp $3A4A
+digits:                     ; for the prices in the caves; a: the header Seasons has for them
+    ld e,a
+    ld a,({options.LOOK})
+    or a
+    ld a,e
+    jp z,$1646              ; loadTreeGfx
+    ld a,DIGITS
+    jp $0602
 which:                      ; z if there is a list for this room, e = the bank it is in
     ld a,({options.LOOK})
     dec a
@@ -524,6 +532,9 @@ class Look:
         self.lists["colours"][header] = old[0] and keep, old[1] + entries
         return header
 
+    def price_digits(self, header):
+        self.digits = header
+
     def room(self, group, room, *what, **more):
         self.banks[ROOMS[group, room >> 7]].add(room & 0x7F, *what, **more)
 
@@ -537,7 +548,7 @@ class Look:
         for name, at in LOADERS.items():
             gb.write(0, at, call, expect=b"\x6F\xF0\x70" if name == "palettes" else b"\x5F\xF0\x70")
         self._front()
-        code, at = assemble(BANK4_CODE, AT4)
+        code, at = assemble(BANK4_CODE.replace("DIGITS", str(self.digits)), AT4)
         gb.write_free(4, AT4, code)
 
         def patch(where, name, expect, op=0xCD):
@@ -546,6 +557,7 @@ class Look:
         patch(0x6AE4, "draw", b"\x3E\x03\xE0\x70", 0xC3)
         for spot in (0x6B62, 0x6BB1, 0x6BC1):
             patch(spot, "square", b"\xCD\x4A\x3A")
+        patch(0x6AE1, "digits", b"\xC3\x46\x16", 0xC3)
         for bank, rooms in self.banks.items():
             rooms.write(gb, bank)
 

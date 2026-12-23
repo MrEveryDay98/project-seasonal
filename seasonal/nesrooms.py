@@ -117,7 +117,11 @@ def _caves(look, world):
     fire = flames(sheet, world.rom, 4)
     stairs = picture(STAIR_SQUARE, 3)
     roads = world.roads()
+    for square, palette in ((wall, 2), (foot, 2)):
+        picture(square, palette)
     gfx, palette = look.tiles(sheet), look.palettes(sheet.palettes)
+    digits = look.header("gfx", [(0x9300, 0, b"".join(tiles[:10]))])
+    look.price_digits(digits)
     for r, e in caves.entrances(world).items():
         if e[0] < FIRST_CAVE:
             continue
@@ -246,8 +250,9 @@ def _levels(look, world, levels):
         doors = {side: kind if kind in FACE_KINDS else "shutter" for side, kind in doors.items()}
         squares, places, coming = {}, [], {}
         floors = [t for row in room["grid"] for t in row if t[0] in OPEN]
-        floor = drawn(in_order(max(sorted(set(floors)), key=floors.count)), inner)
-        candle = drawn_candle(sheet, world.rom, tiles, slots[inner])
+        commonest = max(sorted(set(floors)), key=floors.count)
+        floor = drawn(in_order(commonest), inner)
+        candle = drawn_candle(sheet, world.rom, slots[inner])
         for y in range(ROWS):
             for x in range(W):
                 place = y << 4 | x
@@ -260,8 +265,8 @@ def _levels(look, world, levels):
                     drawing = candle
                 else:
                     square = room["grid"][at["ys"][y - 1]][at["xs"][x - 1]]
-                    if s not in (HIDDEN_STAIRS, FLOOR, PUSH_BLOCK, BLOCK, STAIRS) and square[0] in OPEN:
-                        square = floors[0]
+                    if 0xE0 <= s <= 0xE6 and square[0] not in OPEN:
+                        square = commonest      # the way in is clear in our entrances
                     drawing = drawn(in_order(square), inner)
                 squares[place] = s, drawing
         for n, side in enumerate(SIDES):        # what a door can turn into
@@ -283,7 +288,7 @@ def _levels(look, world, levels):
     look.tiles(sheet, gfx)
 
 
-def drawn_candle(sheet, rom, tiles, palette):
+def drawn_candle(sheet, rom, palette):
     """An unlit light on the floor of a dark room: the NES's candle, in the room's colours."""
     candle = dots(items.nes_tile(rom, items.ICONS["candle"].where[0]))
     rows = [[2] * 16 for _ in range(16)]

@@ -6,7 +6,7 @@ of 12x7 squares grows to 13x9 inside a wall one square thick: one column is draw
 twice, which puts the doors in the middle of the room, and one row on each side of
 the middle.
 """
-from . import foes, items
+from . import ending, foes, items
 from .art import decompress, tileset_collisions, tileset_layout
 from .asm import assemble
 from .caves import entrances, game_text, write_layouts
@@ -245,7 +245,8 @@ class Levels:
         return y * 16 + 8, x * 16 + 8
 
 
-def install(gb, world, ts):
+def install(gb, world, ts, start):
+    """`start`: where the adventure begins, as the game keeps it in a file."""
     levels = Levels(world)
     _rooms(gb, levels)
     _dungeon_data(gb, levels)
@@ -257,6 +258,7 @@ def install(gb, world, ts):
     keeper = Keeper(gb, world, texts, levels.doors)
     _objects(gb, levels, keeper)
     keeper.write()
+    ending.install(gb, world.rom, texts, KEEPER, BOX, MUSIC[9], start, world.quest == 2)
     texts.write()
     return levels
 
@@ -546,22 +548,26 @@ def _room_objects(levels, key, keeper):
     if room["layout"] in SPITTING:
         out += foes.statues(STATUE)
     if GANON in room["monsters"]:             # his room lights up for the fight
-        out += interaction(KEEPER, LIGHT, 0, 0)
+        out += interaction(KEEPER, ending.POSE, 0, 0)
     elif room["dark"]:
         out += bytes([0xF8, 0x08, 0, 0]) + interaction(KEEPER, DARK, 0, 0)
-    if trigger in CLEAR | {BLOCK_DOOR}:
+    if trigger in CLEAR | {BLOCK_DOOR} and room["item"] != ending.TRIFORCE_OF_POWER:
         for n, side in enumerate(SIDES):
             if room["doors"][side] == "shutter":
                 x, y = DOOR_AT[side]
                 out += interaction(DOOR, 8 + n, y << 4 | x, 0)
-    if keeper.guards(level, room):
+    if keeper.guards(level, room) or room["item"] == ending.TRIFORCE_OF_POWER:
         for n, side in enumerate(SIDES):
             if levels.doors_of(key)[side] == "shutter":
                 x, y = DOOR_AT[side]
                 out += interaction(DOOR, 4 + n, y << 4 | x, 0)
     if trigger == BLOCK_STAIRS:
         out += interaction(DUNGEON_STUFF, 4, 0, 0)
-    if room["item"] != NOTHING:
+    if foes.ZELDA in room["monsters"]:
+        out += interaction(KEEPER, ending.SCENE, 0, 0)
+    if room["item"] == ending.TRIFORCE_OF_POWER:
+        out += interaction(KEEPER, ending.POWER, *levels.item_at(key))
+    elif room["item"] != NOTHING:
         out += interaction(KEEPER, keeper.item(room["item"], trigger in {3, 7}), *levels.item_at(key))
         if room["item"] == TRIFORCE:
             out += interaction(KEEPER, EXIT, 0, 0)
@@ -620,7 +626,7 @@ class Texts:
 HINT, BOMBS, HUNGRY, GATE = range(4)
 OLD_MAN, MOBLIN = (0x99, 0), (0x96, 0)
 PERSON_AT = 0x48, 0x78
-WHEN_CLEAR, PERSON, EXIT, LIGHT, DARK = 0x40, 0x80, 0x7F, 0x7E, 0x7D      # subids; the rest are items
+WHEN_CLEAR, PERSON, EXIT, DARK = 0x40, 0x80, 0x7F, 0x7E      # subids; the rest are items
 BAIT = 0x47
 HUNDRED = 0x0C                                   # the game's number for 100 Rupees
 
@@ -634,12 +640,16 @@ main:                       ; d = this object
     jp nz,person
     cp ${EXIT:x}
     jp z,exit
-    cp ${LIGHT:x}
-    jr z,light
     cp ${DARK:x}
     jr z,dark
+    cp {ending.POWER}
+    jr c,item
+    ld hl,$4000             ; one of those in ending.py
+    ld e,{ending.BANK}
+    jp $008A                ; interBankCall
 
-    call $1956              ; an item: getThisRoomFlags
+item:
+    call $1956              ; getThisRoomFlags
     and ${ITEM_FLAG:x}
     jp nz,$3AD9             ; interactionDelete
     bit 6,b
@@ -694,19 +704,6 @@ dark:                       ; any flame of the candle lights the room
     or a
     ret nz
     call $31FB
-    jp $3AD9
-
-light:                      ; a dark room, but not for long
-    ld a,($C4AB)            ; wPaletteThread_mode
-    or a
-    ret nz
-    ld e,$46
-    ld a,(de)
-    inc a
-    ld (de),a
-    cp 64
-    ret c
-    call $31FB              ; brightenRoom
     jp $3AD9
 
 exit:                       ; the piece takes Link outside

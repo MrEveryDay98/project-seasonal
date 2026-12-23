@@ -93,7 +93,8 @@ def game_text(line):
     for c in line.lower():
         text += c.upper() if start else c
         start = c in ".!?" or start and not c.isalpha()
-    text = re.sub(r",(?=\S)", ", ", re.sub(r"\bi\b", "I", text))
+    text = re.sub(r"\b(i|link|zelda|ganon|hyrule)\b", lambda m: m[0].capitalize(), text, flags=re.I)
+    text = re.sub(r",(?=\S)", ", ", text)
     return "\x01".join(textwrap.wrap(text, 16)).encode("ascii")
 
 

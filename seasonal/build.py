@@ -40,7 +40,7 @@ def build(world, seasons_path, boss_art=None):
     secrets.install(gb, world, ts)
     caves.install(gb, world, ts)
     enemies.install(gb, world, ts)
-    dungeons.install(gb, world, ts)
+    dungeons.install(gb, world, ts, (GROUP, START_ROOM, 0, 2, START_Y, START_X))
     foes.install(gb, *art)
     mapscreen.install(gb, world, ts)
     _new_game(gb)

@@ -37,6 +37,7 @@ COMPASS, MAP, TRIFORCE_PIECE = 0x32, 0x33, 0x40
 # These belonged to Seasons' own quest. Each is one flag, saved with the file.
 MAGIC_KEY, BAIT, RAFT, BOOK, LADDER, LETTER = 0x44, 0x47, 0x4B, 0x4C, 0x4E, 0x54
 BLUE_RING, RED_RING, ARROWS, SILVER_ARROWS = 0x50, 0x51, 0x53, 0x4F
+TRIFORCE_OF_POWER = 0x52
 SECOND_DOSE = 0x4D                  # comes with a red potion; using it leaves a blue one
 
 OURS = 0x20                         # our objects have this plus the NES number as subid
@@ -60,6 +61,7 @@ def _items():
     item(0x0B, "Magical Key", MAGIC_KEY, 0, 0x46, 2, "It fits every lock!")
     item(0x0C, "Raft", RAFT, 0, 0x4D, 2, "Set sail from a dock.")
     item(0x0D, "Stepladder", LADDER, 0, 0x4E, 2, "It spans narrow water.")
+    item(0x0E, "Triforce of\x01Power", TRIFORCE_OF_POWER, 0, 0x53, 2)  # see ending.py
     item(0x0F, "5 Rupees", RUPEES, 0x03, 0x29, 0)
     item(0x10, "Magical Rod", ROD, 0, 0x1E, 1, "Swing it to cast a beam.")
     item(0x11, "Book of Magic", BOOK, 0, 0x70, 2, "It sets the Rod's beam on fire.")
@@ -294,7 +296,7 @@ def _menu(gb, words):
     behaviour(ROD, 0, 0)
     behaviour(FLUTE, 0, 0)
     for t in (MAGIC_KEY, BAIT, RAFT, BOOK, LADDER, LETTER, BLUE_RING, RED_RING, ARROWS,
-              SILVER_ARROWS, SECOND_DOSE, POTION):
+              SILVER_ARROWS, SECOND_DOSE, POTION, TRIFORCE_OF_POWER):
         behaviour(t, 0, 0)
     # What else comes with an item: the red potion's first dose. Nothing is taken away.
     gb.write(0x3F, 0x4540, bytes([SECOND_DOSE, POTION, 0]), expect=b"\x49\x58\x00")

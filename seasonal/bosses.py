@@ -1162,11 +1162,19 @@ fi_ok:  ld h,d
 # Two bombs in the mouth finish a Dodongo, as on the NES; the spikes it had to be
 # thrown on are gone. It snaps up bombs in its path at any time.
 DODONGO = """
-do_ahead:
-        call floor
+do_ahead:                        ; is there floor ahead, short of the doorways?
+        ld a,c
+        sub $10
+        cp $d0
+        jr nc,do_no
+        ld a,b
+        sub $10
+        cp $90
+        jr nc,do_no
+        call collisions_at
         scf
         ret z
-        ccf
+do_no:  or a
         ret
 do_walk:
         ld c,3                   ; the first bomb, then the second

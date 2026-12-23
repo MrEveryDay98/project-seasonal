@@ -24,6 +24,7 @@ from seasonal.world import World  # noqa: E402
 BUTTON = dict(N="up", E="right", S="down", W="left")
 NEAR = dict(N=(0x1C, 0x78), E=(0x58, 0xD8), S=(0x90, 0x78), W=(0x58, 0x18))
 ENEMIES, BOOMERANG = 0xCC30, 0x21
+INVINCIBLE, KNOCKED = 0xD02B, 0xD02D     # how long yet
 SOLID = {0xB0, 0x94, 0xB4, 0xF4}           # first tile of blocks, statues and water
 BOSSES = {*range(0x31, 0x3F), *range(0x41, 0x4A)} - {0x35, 0x36, 0x37}
 OWNED, KEYS, RUPEES, MAX_BOMBS, CANDLE_LEVEL, PIECES = 0xC692, 0xC66E, 0xC6A5, 0xC6AB, 0xC6AE, 0xC6BB
@@ -76,6 +77,7 @@ class Dungeon(Game):
 
     def go(self, side, hold=50):
         self.heal()
+        self.gb.memory[INVINCIBLE], self.gb.memory[KNOCKED] = 127, 0      # shots must not shove him
         self.place(*NEAR[side])
         self.press(BUTTON[side], hold=hold, wait=50)
 

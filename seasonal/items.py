@@ -14,11 +14,11 @@ secrets.py.
 """
 from typing import NamedTuple
 
-from . import bosses, finish
+from . import bossart, bosses, finish
 from .art import decompress
 from .asm import assemble
 from .drawings import drawing
-from .sprites import from_nes
+from .sprites import from_nes, oracle_tiles
 
 
 class Item(NamedTuple):
@@ -93,9 +93,11 @@ GREEN, BLUE, RED, ORANGE, STEEL, GOLD = range(6)            # the game's palette
 
 class Art(NamedTuple):
     """Where a picture comes from, and how it is changed to fit in."""
-    slot: int               # 8x16 slot on the third sheet of icons, which is nearly empty
+    slot: int               # 8x16 slot on the third sheet of icons, which has nothing that
+                            # this game needs; negative ones are on the second
     source: str             # "nes": sprite tiles by number; "seasons": bank, address, length;
-    where: tuple            # "drawn": a name in drawings.py
+    where: tuple            # "drawn": a name in drawings.py; "ages": sheet, first sprite, how
+                            # many; "awakening": bank, address, length, MD5
     change: tuple = ()      # NES: a Finish; Seasons: the new number of each of the four colours
     mirrored: bool = False  # the right half is the left one turned over, as on the NES
 
@@ -109,11 +111,23 @@ ICONS = {"candle": Art(3, "nes", (0x26,), finish.CANDLE),
          "raft": Art(8, "nes", (0x6C,), finish.RAFT, True),
          "ladder": Art(10, "nes", (0x76,), finish.LADDER, True),
          "triforce": Art(12, "seasons", (0x69, 0x7FA4, 0x40), (0, 3, 1, 1)),
-         "recorder": Art(14, "drawn", ("recorder",))}
-WIDE = ("raft", "ladder", "triforce")
+         "recorder": Art(0, "drawn", ("recorder",))}
+# What the user's other Game Boy games have better pictures of than Seasons.
+SAME, SWAPPED = (0, 1, 2, 3), (0, 2, 3, 1)
+BORROWED = {"book": Art(1, "ages", (0x7A, 11, 2), SAME),
+            "bait": Art(14, "ages", (0x82, 2, 2), SAME),
+            "rod": Art(-8, "awakening", (0x2C, 0x48C0, 0x20, "a7852a1621210bd6cd9a4dedabcd0100"), SWAPPED),
+            "letter": Art(-10, "awakening", (0x2C, 0x45C0, 0x40, "7c035e5d6c905f132ce4ff03d76690b4"),
+                          SWAPPED)}
+AGES_GFX = 0x5A8A                   # bank $3F of Ages: where each object sheet is
+TREASURES = {"book": BOOK, "bait": BAIT, "rod": ROD, "letter": LETTER}
+# The rod in Link's hand: upright, and lying in two halves with its head to the right.
+ROD_SWUNG = (0x2C, 0x4040, 0x60, "1ed6116c9c8005b99e23cb4d1972ff0a")
+WIDE = ("raft", "ladder", "triforce", "book", "bait", "letter")
 # A Finish needs one of the palettes whose colour 1 is black: GREEN to ORANGE.
 PALETTES = {"blue candle": BLUE, "red candle": RED, "bow": ORANGE, "arrow": RED,
-            "silver arrow": BLUE, "raft": ORANGE, "ladder": ORANGE, "triforce": GOLD, "recorder": ORANGE}
+            "silver arrow": BLUE, "raft": ORANGE, "ladder": ORANGE, "triforce": GOLD, "recorder": ORANGE,
+            "book": RED, "bait": GOLD, "rod": RED, "letter": ORANGE}
 ONE, TWO = 0, 3                     # animations: 8 or 16 pixels wide
 
 
@@ -125,8 +139,14 @@ def nes_tile(nes, number):
 
 
 def art(gb, nes, name):
-    """8x16 tiles, left to right, as sprite graphics."""
-    _, source, where, change, mirrored = ICONS[name]
+    """8x16 tiles, left to right, as sprite graphics. For borrowed pictures, `gb` is the
+    other game."""
+    _, source, where, change, mirrored = ICONS.get(name) or BORROWED[name]
+    if source == "ages":
+        sheet, first, count = where
+        return recoloured(oracle_tiles(gb, AGES_GFX + 3 * sheet)[32 * first:32 * (first + count)], change)
+    if source == "awakening":
+        return recoloured(gb.read(*where[:3]), change)
     if source == "seasons":
         return recoloured(decompress(gb, *where), change)
     if source == "drawn":
@@ -145,7 +165,18 @@ def recoloured(tiles, colours):
     return bytes(out)
 
 
-def _pictures(gb, nes):
+def _borrow(ages, awakening):
+    """The pictures to take from other games, given the paths of their ROMs or None."""
+    games = {}
+    if ages:
+        games["ages"] = bossart.ages_rom(ages)
+    if awakening:
+        games["awakening"] = bossart.awakening_rom(
+            awakening, ROD_SWUNG, *(a.where for a in BORROWED.values() if a.source == "awakening"))
+    return {name: games[a.source] for name, a in BORROWED.items() if a.source in games}
+
+
+def _pictures(gb, nes, borrowed):
     for name, picture in ICONS.items():
         gb.write(0x1B, 0x7A20 + 32 * picture.slot, art(gb, nes, name))
 
@@ -154,7 +185,8 @@ def _pictures(gb, nes):
                  expect=b"\0\0\0" if free else None)
 
     def ours(n, name, palette, width):
-        look(n, SHEET, 2 * ICONS[name].slot, palette, width)
+        slot = (ICONS.get(name) or BORROWED[name]).slot
+        look(n, SHEET + slot // 16, 2 * (slot % 16), palette, width, name not in BORROWED)
     ours(0x48, "candle", PALETTES["blue candle"], ONE)
     ours(0x49, "candle", PALETTES["red candle"], ONE)
     ours(0x4A, "bow", PALETTES["bow"], ONE)
@@ -168,6 +200,19 @@ def _pictures(gb, nes):
     ours(0x52, "recorder", PALETTES["recorder"], ONE)
     look(0x6C, 0x5D, 0x00, RED, TWO)
     look(0x6D, 0x5D, 0x00, BLUE, TWO)
+    usual_rod = gb.read(0x1B, 0x7A20 + 32 * BORROWED["rod"].slot, 32)   # held upright, it looks the same
+    for name, game in borrowed.items():
+        gb.write(0x1B, 0x7A20 + 32 * BORROWED[name].slot, art(game, nes, name))
+        number = next(i.picture for i in ITEMS.values() if i.treasure == TREASURES[name])
+        ours(number, name, PALETTES[name], TWO if name in WIDE else ONE)
+    if "rod" in borrowed:
+        up, left, right = (recoloured(borrowed["rod"].read(ROD_SWUNG[0], ROD_SWUNG[1] + 32 * i, 32),
+                                      (0, 1, 3, 2)) for i in range(3))
+        # Seasons' lies with its head to the left
+        lying = finish.dots(left + right)
+        if gb.read(0x1A, 0x6F80, 32) != usual_rod:
+            raise ValueError("the rod in Link's hand is not where it was expected")
+        gb.write(0x1A, 0x6F40, finish.tiles([row[::-1] for row in lying]) + up)
 
 
 # --- words --------------------------------------------------------------------
@@ -292,7 +337,7 @@ SUBSCREEN = [                        # (treasure, row and column) in the second 
 ]
 
 
-def _menu(gb, words):
+def _menu(gb, words, borrowed):
     def behaviour(treasure, variable, mode, sound=GETITEM):
         gb.write(0x3F, 0x6C2B + 3 * treasure, bytes([variable, mode, sound]))
     behaviour(CANDLE, 0xAE, 8)       # the better of two candles, whichever comes first
@@ -315,20 +360,23 @@ def _menu(gb, words):
         show(0x6DA1 + 7 * treasure, *what)
 
     def icon(name, palette):
-        n = 0xA0 + ICONS[name].slot
+        n = 0xA0 + (ICONS.get(name) or BORROWED[name]).slot
         return (n, palette, n + 1, palette) if name in WIDE else (n, palette, 0, 0)
+
+    def maybe(name, *usual):
+        return icon(name, PALETTES[name]) if name in borrowed else usual
     n = name("Candle", "It lights fires.")
     gb.write(0x3F, 0x6D63, bytes([CANDLE, 0xAE, 1]), expect=b"\x19\xBE\x01")
     gb.write(0x3F, 0x6D89, (0x7010 - 7).to_bytes(2, "little"), expect=b"\x10\x70")
     show(0x7010, *icon("candle", PALETTES["blue candle"]), n)
     show(0x7017, *icon("candle", PALETTES["red candle"]), n)
     show(0x7033, *icon("bow", PALETTES["bow"]), name("Bow", "One Rupee a shot."))
-    flag(ROD, 0x98, RED, 0, 0, name("Magical Rod", "It casts a beam."))
+    flag(ROD, *maybe("rod", 0x98, RED, 0, 0), name("Magical Rod", "It casts a beam."))
     show(0x712F, *icon("recorder", PALETTES["recorder"]), name("Recorder", "Its tune calls up the wind."))
     flag(MAGIC_KEY, 0x39, BLUE, 0, 0, name("Magical Key", "It fits all."))
-    flag(BOOK, 0xC0, 0, 0xC1, 0, name("Book of Magic", "Fire for the Rod."))
-    flag(LETTER, 0x26, ORANGE, 0x27, ORANGE, name("Letter", "For the old woman."))
-    flag(BAIT, 0xC9, BLUE, 0xCA, BLUE, name("Bait", "Fresh and tasty."))
+    flag(BOOK, *maybe("book", 0xC0, 0, 0xC1, 0), name("Book of Magic", "Fire for the Rod."))
+    flag(LETTER, *maybe("letter", 0x26, ORANGE, 0x27, ORANGE), name("Letter", "For the old woman."))
+    flag(BAIT, *maybe("bait", 0xC9, BLUE, 0xCA, BLUE), name("Bait", "Fresh and tasty."))
     flag(RAFT, *icon("raft", PALETTES["raft"]), name("Raft", "Sails from docks."))
     flag(LADDER, *icon("ladder", PALETTES["ladder"]), name("Stepladder", "Spans narrow water."))
     flag(ARROWS, *icon("arrow", PALETTES["arrow"]), name("Arrows", "For the Bow."))
@@ -654,10 +702,14 @@ def _locks(gb):
     gb.write(6, 0x433B, b"\xCD" + at.to_bytes(2, "little") + b"\0\0")
 
 
-def install(gb, nes):
+def install(gb, nes, ages=None, awakening=None):
+    """`ages`, `awakening`: paths of more ROMs to take some pictures from. Returns the names
+    of those."""
+    borrowed = _borrow(ages, awakening)
     words = Words(gb)
-    _pictures(gb, nes)
+    _pictures(gb, nes, borrowed)
     _objects(gb, words)
-    _menu(gb, words)
+    _menu(gb, words, borrowed)
     _using(gb)
     _locks(gb)
+    return list(borrowed)

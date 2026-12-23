@@ -27,16 +27,18 @@ def ptr(addr):
 
 
 def build(world, seasons_path, boss_art=None):
-    """`boss_art`: options for bossart.choose()."""
+    """`boss_art`: options for bossart.choose(). The extra ROMs in it lend pictures of
+    items, too."""
+    boss_art = boss_art or {}
     gb = GbRom.load(seasons_path)
-    art = bossart.choose(world.rom, gb, **(boss_art or {}))
+    art = bossart.choose(world.rom, gb, **boss_art)
     ts = Tileset(world, gb)       # reads art, so before anything is patched
     ts.boss_art = art
     gb.expand()
     write_layouts(gb, GROUP, LAYOUT_BANK, *compress_layouts(ts.layouts))
     _tileset(gb, ts)
     _blank_group(gb, ts.regions)
-    items.install(gb, world.rom)
+    ts.borrowed = items.install(gb, world.rom, boss_art.get("ages"), boss_art.get("awakening"))
     secrets.install(gb, world, ts)
     caves.install(gb, world, ts)
     enemies.install(gb, world, ts)

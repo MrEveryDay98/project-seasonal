@@ -15,11 +15,13 @@ def main():
     ap.add_argument("seasons_rom", nargs="?", help="needed for build")
     ap.add_argument("--quest", type=int, choices=[1, 2], default=1)
     ap.add_argument("--out", default="build")
-    art = ap.add_argument_group("boss art (build)", "looks of two bosses that Seasons does not have")
+    art = ap.add_argument_group("art (build)", "looks of what Seasons does not have")
     art.add_argument("--boss-art", choices=["nes", "seasons"], default="seasons",
-                     help="draw them from related Seasons monsters (default) or from the NES ROM")
-    art.add_argument("--ages", metavar="ROM", help="Oracle of Ages, for Patra")
-    art.add_argument("--awakening", metavar="ROM", help="Link's Awakening DX 1.2, for Lanmola")
+                     help="draw Patra and Lanmola from related Seasons monsters (default) or "
+                     "from the NES ROM")
+    art.add_argument("--ages", metavar="ROM", help="Oracle of Ages, for Patra, the book and the bait")
+    art.add_argument("--awakening", metavar="ROM",
+                     help="Link's Awakening DX 1.2, for Lanmola, the rod and the letter")
     args = ap.parse_args()
     try:
         rom = NesRom.load(args.nes_rom)
@@ -41,6 +43,8 @@ def main():
         with open(os.path.join(args.out, "seasonal.gbc"), "wb") as f:
             f.write(data)
         print("boss art: Patra from {}, Lanmola from {}".format(*(a.source for a in ts.boss_art)))
+        if ts.borrowed:
+            print("item art from them:", ", ".join(ts.borrowed))
         print(f"wrote {args.out}/seasonal.gbc "
               f"(metatiles per region: {[len(m) for m in ts.metatiles]}, {len(ts.gfx)} extra tiles)")
     elif args.command == "extract":

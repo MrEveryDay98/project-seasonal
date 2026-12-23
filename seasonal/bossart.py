@@ -37,14 +37,23 @@ class Lanmola(NamedTuple):
     body: list
 
 
-def _load(path, md5s, what, art=None):
+def ages_rom(path):
+    return _load(path, [AGES_MD5], "Oracle of Ages")
+
+
+def awakening_rom(path, *art):
+    """`art`: (bank, address, length, MD5) of everything that will be read from it."""
+    return _load(path, AWAKENING_MD5S, "Link's Awakening DX", art)
+
+
+def _load(path, md5s, what, art=()):
     with open(path, "rb") as f:
         data = f.read()
     if hashlib.md5(data).hexdigest() not in md5s:
         raise ValueError(f"{path}: not an unmodified US copy of {what} "
                          f"(expected MD5 {' or '.join(md5s)})")
     gb = GbRom(data, check=False)
-    if art and hashlib.md5(gb.read(*art[:3])).hexdigest() != art[3]:
+    if any(hashlib.md5(gb.read(*a[:3])).hexdigest() != a[3] for a in art):
         raise ValueError(f"{path}: the sprites are not where they should be in this version of {what}")
     return gb
 
@@ -53,11 +62,10 @@ def choose(nes, seasons, style="seasons", ages=None, awakening=None):
     """Patra's and Lanmola's art. `ages` and `awakening` are paths of extra ROMs."""
     if style not in ("nes", "seasons"):
         raise ValueError(f"unknown boss art: {style}")
-    patra = (patra_ages(_load(ages, [AGES_MD5], "Oracle of Ages")) if ages
+    patra = (patra_ages(ages_rom(ages)) if ages
              else patra_nes(NesSprites(nes, FINAL_LEVEL)) if style == "nes"
              else patra_seasons(seasons))
-    lanmola = (lanmola_awakening(_load(awakening, AWAKENING_MD5S, "Link's Awakening DX",
-                                       AWAKENING_ART)) if awakening
+    lanmola = (lanmola_awakening(awakening_rom(awakening, AWAKENING_ART)) if awakening
                else lanmola_nes(NesSprites(nes, FINAL_LEVEL)) if style == "nes"
                else lanmola_seasons(seasons))
     return patra, lanmola

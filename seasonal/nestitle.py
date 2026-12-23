@@ -111,6 +111,16 @@ def _title(gb, rom):
                 looks, colours[0][0], glow[0], glow, art=art, dusk=_dusk(rom))
 
 
+# A fade from black ends a step too early, so all colours are sent once more
+SETTLE = """
+    ld a,(hl)
+    or a
+    jr nz,settled
+    dec a
+    ldh ($A4),a
+settled:"""
+
+
 def _story(gb, rom):
     nes = NesTitle(rom)
     black = bytes(16)
@@ -127,7 +137,7 @@ def _story(gb, rom):
     colours = b"".join(title._word(rgb555(c)) for row in (WORDS, VINES) for c in row)
     free = b"\xFF" * 256 * story.HILLS
     story.write(gb, rom, story.NES_BANK, rows, order, attrs, free, colours.ljust(64, b"\0"),
-                fade_in=0x31A9, fade_out=0x3198)                # from black and to black
+                fade_in=0x31A9, fade_out=0x3198, begun=SETTLE)  # from black and to black
 
 
 def _credits(look, rom):

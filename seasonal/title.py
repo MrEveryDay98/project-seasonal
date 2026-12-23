@@ -511,6 +511,11 @@ glows:
     ld a,(dirty)
     or {sum({1 << (at - ENGINE["palettes"]) // 8 for at in glowing})}
     ld (dirty),a
+""" + ("""
+    ld a,$FF                ; all of them: a fade from black ends a step too early
+    ld (dirty),a
+    ld (dirty+1),a
+""" if dusk else "") + """
     ret
 
 row:                        ; four sprites side by side: b = y, c = first tile

@@ -128,7 +128,8 @@ def install(gb, rom):
     gb.write(3, 0x4E98, hook, expect=b"\xFA\xE7\xC2\xC7")
 
 
-def write(gb, rom, bank, rows, order, attrs, free, colors, before="", fade_in=0x315C, fade_out=0x3144):
+def write(gb, rom, bank, rows, order, attrs, free, colors, before="", fade_in=0x315C, fade_out=0x3144,
+          begun=""):
     """`rows` of tiles, the sky first; `order`: which of them each row of the screen shows."""
     shapes, lines = letters(rom)
     split = SKY - HILLS                    # rows from here on are in the other bank
@@ -144,7 +145,7 @@ def write(gb, rom, bank, rows, order, attrs, free, colors, before="", fade_in=0x
     starts = [0x8800 + 320 * y if y < split else 0x8800 + 320 * (y - split) | 1 for y in range(SKY)]
     bottom = 8 * SKY
     end = FRAMES * (bottom + 16 * len(STORY) - 7)              # the last line is gone
-    code, _ = assemble(before + CODE_TEXT + "drawn_at: dw drawn\nstarts:\n" + "\n".join(f"dw {v}" for v in starts), CODE, dict(
+    code, _ = assemble(before + CODE_TEXT.replace("BEGUN", begun) + "drawn_at: dw drawn\nstarts:\n" + "\n".join(f"dw {v}" for v in starts), CODE, dict(
         blocks, shapes_page=blocks["shapes"] >> 8, bottom=bottom, sky_rows=SKY, split=split,
         n_lines_of=len(STORY), music=MUSIC, own_bank=bank, fade_in=fade_in, fade_out=fade_out,
         free_page=blocks["free"] >> 8, end_high=end >> 8, end_low=end & 0xFF, above=0x10000 - bottom - 16))
@@ -221,6 +222,7 @@ rise:
     or a
     ret nz
     ld hl,$CBB3
+    BEGUN
     inc (hl)
     ld a,(hl+)
     jr nz,same

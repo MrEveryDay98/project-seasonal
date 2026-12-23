@@ -526,7 +526,7 @@ class Hero(Arena):
             self.need(f"{name}: {' '.join(ITEMS[room['item']].name.split())}", self.take_item(k) or self.take_item(k))
 
     def beat(self, n, name):
-        kind, k = DUNGEON_KINDS[n], self.here
+        kind = DUNGEON_KINDS[n]
         for need in {SHOTS: (BOW_ITEM, ARROWS), FEED: (BOMBS,), BLOW: (FLUTE_ITEM,),
                      BY_SILVER: (BOW_ITEM, SILVER)}.get(WAY.get(n), ()):
             self.need(f"{name}: {ITEMS[need].name} for {kind.name}", self.has(need))
@@ -542,16 +542,7 @@ class Hero(Arena):
             self.enter(*k)                  # nobody is left down there, but that is no victory
         self.need(f"{name}: {kind.name} beaten ({there} there)", won and self.here == k)
         self.gb.tick(30, True)
-        self.climb_back(k)
         self.close_text()
-
-    def climb_back(self, k):
-        """The last blow of a fight can knock Link down open stairs."""
-        if self.here == k or k not in self.stairs:
-            return
-        self.gb.tick(170, True)
-        self.place(0x28, LADDERS[self.stairs[k][1]] * 16 + 8)
-        self.press("up", hold=70, wait=170)
 
     def power(self, k, name):
         y, x = self.item_place(k)

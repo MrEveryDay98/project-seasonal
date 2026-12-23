@@ -15,6 +15,8 @@ from seasonal.nesrom import NesRom  # noqa: E402
 from seasonal.tileset import DOORS, Tileset  # noqa: E402
 from seasonal.world import World  # noqa: E402
 
+# The raft leaves from below two islands, and the Lost Hills repeat themselves.
+WAYS_OF_THEIR_OWN = (0x2F, 0x45, 0x1B)
 WARP = 0xCC63   # wWarpDestGroup, room, transition, position, transition2
 SCROLL_COLLISION = 0xCE00
 
@@ -99,7 +101,8 @@ def main():
     # Link must never be able to walk off a screen into something solid.
     traps = [(x, y) for x, y in open_squares
              for a, b in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1))
-             if (a // 15, b // 11) != (x // 15, y // 11) and (a, b) not in open_squares]
+             if (a // 15, b // 11) != (x // 15, y // 11) and (a, b) not in open_squares
+             and y // 11 * 16 + x // 15 not in WAYS_OF_THEIR_OWN]
     for x, y in traps:
         print(f"room {y // 11 * 16 + x // 15:02x}: exit at {x % 15},{y % 11} leads into something solid")
     if picture:

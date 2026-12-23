@@ -17,6 +17,7 @@ from seasonal.nesrom import NesRom  # noqa: E402
 from seasonal.tileset import DOORS, FIRST_CAVE  # noqa: E402
 from seasonal.world import World  # noqa: E402
 
+INVINCIBLE = 0xD02B
 RUPEES, TREASURES, FLAGS = 0xC6A5, 0xC692, 0xCA00
 
 
@@ -93,8 +94,9 @@ class Caves(Game):
 
     def walk_out(self):
         self.place(0x90, 0x78)
-        self.press("down", hold=60, wait=70)
-        for _ in range(11):
+        self.press("down", hold=60, wait=10)
+        for _ in range(17):
+            self.gb.memory[INVINCIBLE] = 60         # whoever is about must not shove him
             self.peace()
             self.gb.tick(10, True)
 
@@ -123,7 +125,8 @@ def doors(g, world, check):
         spoke = g.read()
         g.walk_out()
         back = g.state == (4, r, ey * 16 + 8, ex * 16 + 8)
-        check(f"room {r:02x}, cave {cave:02x}, {kind}: in {inside}, spoke {spoke}, back {back}",
+        check(f"room {r:02x}, cave {cave:02x}, {kind}: in {inside}, spoke {spoke}, back {back} "
+              f"{g.state[1:]}",
               inside and spoke and back)
     roads = world.roads()
     spots = {r: e[3] for r, e in caves.entrances(world).items()}

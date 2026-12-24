@@ -63,6 +63,11 @@ h2 { font-size: 23px; line-height: 1.2; font-weight: 750; letter-spacing: -.01em
 #trouble { margin-top: 20px; padding: 12px 16px; background: var(--paper); border-left: var(--step) solid var(--red); }
 #trouble p + p { margin-top: 6px; }
 
+.notice { padding: 14px 20px; margin-bottom: 16px; background: var(--paper); border-left: calc(2 * var(--step)) solid var(--red); }
+.changes h3 { font-size: 16px; line-height: 1.25; font-weight: 700; margin-top: 18px; padding-top: 14px; border-top: 2px solid var(--rule); }
+.changes ul { margin: 6px 0 0; padding-left: 20px; }
+.changes li { margin-top: 4px; max-width: 44em; }
+
 .choices { margin-top: 18px; }
 fieldset { border: 0; margin: 0; padding: 14px 0; display: grid; grid-template-columns: 190px 1fr; gap: 4px 24px; align-items: center; border-top: 2px solid var(--rule); min-width: 0; }
 fieldset:last-child { padding-bottom: 0; }
@@ -114,6 +119,8 @@ footer { color: #bdd0be; font-size: 14px; max-width: 62em; margin-top: 24px; }
     <p class="promise">Everything happens on this computer. Your games are never uploaded.</p>
   </header>
 
+  <p class="notice"><strong>The second quest is still being worked on.</strong> It's in every ROM you build here, but expect problems in it. The first quest is the one to play for now.</p>
+
   <section class="box" aria-labelledby="games">
     <h2 id="games">Add your games</h2>
     <p class="lead">Drop the files anywhere on this page, or click a cartridge. ROMs and zip files both work.</p>
@@ -136,8 +143,27 @@ footer { color: #bdd0be; font-size: 14px; max-width: 62em; margin-top: 24px; }
     <div id="status" aria-live="polite"></div>
   </section>
 
+  <section class="box changes" aria-labelledby="changes">
+    <h2 id="changes">Changelog</h2>
+    <h3>December 24, 2026</h3>
+    <ul>
+      <li>The crash screen shows more details, to help track down a crash seen on a real console.</li>
+      <li>This page has a changelog, and a notice about the second quest.</li>
+    </ul>
+    <h3>December 23, 2026</h3>
+    <ul>
+      <li>If the game crashes, it shows a blue screen with a report you can photograph.</li>
+      <li>ROMs are 4 MB instead of 8 MB. The larger ones could mix up rooms and levels on a flash cartridge.</li>
+      <li>The shield blocks projectiles only, and not while Link swings his sword.</li>
+      <li>Sword hits and Rupees always make their sound, and picking up a key no longer shows a message.</li>
+      <li>The second quest was added, in the same ROM as the first.</li>
+      <li>Gleeok can always be beaten.</li>
+      <li>First version of this page.</li>
+    </ul>
+  </section>
+
   <footer>
-    <p>Play the finished ROM in a Game Boy Color emulator. It hasn't been tested on a real Game Boy Color yet. A fan project, not connected with Nintendo or Capcom. Runs on Pyodide, a version of Python for the browser (Mozilla Public License 2.0).</p>
+    <p>Play the finished ROM in a Game Boy Color emulator. On a real console with a flash cartridge it runs, but it has crashed there, and the cause isn't known yet. A fan project, not connected with Nintendo or Capcom. Runs on Pyodide, a version of Python for the browser (Mozilla Public License 2.0).</p>
   </footer>
 </main>
 <div id="over" hidden>Drop your games here</div>

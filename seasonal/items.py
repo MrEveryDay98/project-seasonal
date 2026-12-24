@@ -416,9 +416,11 @@ def _menu(gb, words, borrowed):
 STATE = 0xC580                       # sixteen bytes that the game leaves alone
 CANDLE_USED = STATE + 2
 ARROW = 0x28                         # an item object that belonged to the animal friends
+BOOMERANG_OBJECT, BEAM_OBJECT = 0x06, 0x27
+STANDING = 0x1C, 0x1D, 0x26, 0x08    # in a level: the loose block, the others, statues, torches
 ONE_RUPEE = 1                        # the game's code for the amount
 PARENTS = 0x7800                     # bank 06
-OBJECTS = 0x7900                     # bank 07
+OBJECTS, PASSES = 0x7900, 0x7B00     # bank 07
 
 # The bait lies there as long as on the NES, in frames. It has to be another item object
 # than $04, which the engine takes for something in Link's hand.
@@ -695,6 +697,35 @@ clink:
     jp $24B1
 """
 
+PASS_CODE = f"""
+passes:                         ; may this item pass a solid tile? e = which one
+    call $1DE8                  ; what Seasons lets everything pass
+    ret c
+    ld a,($CC4F)                ; wActiveCollisions
+    cp 4
+    jr nz,stops                 ; not in a level
+    ld h,d
+    ld l,$01
+    ld a,(hl)
+    cp {BOOMERANG_OBJECT}
+    jr z,shot
+    cp {BEAM_OBJECT}
+    jr z,shot
+    cp {ARROW}
+    jr nz,stops                 ; a bomb would come to rest there
+shot:
+    ld a,e
+""" + "".join(f"""
+    cp {tile}
+    jr z,over""" for tile in STANDING) + """
+stops:
+    or a
+    ret
+over:
+    scf
+    ret
+"""
+
 
 def _using(gb):
     def word(a):
@@ -724,6 +755,9 @@ def _using(gb):
     gb.write(7, 0x48AA + 2 * BAIT_OBJECT, word(at["bait"]), expect=word(0x2C29))
     gb.write(7, 0x5B78, b"\xC3" + word(at["rod"]), expect=b"\xFE\x08\xC0\xCD\xC6\x3A")
     gb.write(7, 0x5B75, b"\0\0\0", expect=b"\xFA\xB6\xCC")
+    # Link's shots fly over what stands in a room, as on the NES; only its walls stop them
+    gb.write_free(7, PASSES, assemble(PASS_CODE, PASSES)[0])
+    gb.write(7, 0x4BAA, b"\xCD" + word(PASSES), expect=b"\xCD\xE8\x1D")
     gb.write(7, 0x5D45, b"\xCD" + word(at["beam"]) + b"\0\0\0", expect=b"\x01\x81\x07\xCD\xB1\x24")
     gb.write(7, 0x6351 + 4 * ARROW, bytes([0x80 | bosses.ARROW, 0x22, 0xFC, 0]), expect=b"\x99\xAA\xFC\x00")
 

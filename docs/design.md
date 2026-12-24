@@ -66,9 +66,14 @@ code. Only the tables at the top of the file know about particular levels.
 - **Keys** are one shared count, `wDungeonSmallKeys[0]`, as on the NES. Seasons draws one
   digit; from ten on ours takes the place of the "x" too.
 - **Rings of blocks** around stairs: in some rooms of Levels 1, 5, 7, 8 and 9 the block that
-  opens the ring is fast until the monsters are dead. As on the NES, with one difference:
-  there shots fly over blocks, so Link can fight from inside. Here they stop at them, so
-  for whoever comes up the stairs the block is loose at once.
+  opens the ring is fast until the monsters are dead, as on the NES. For whoever comes up
+  the stairs inside it, though, it is loose at once: not every Link has something to shoot.
+- **Shots.** Link's beams, arrows and boomerangs fly over blocks, statues and torches, as on
+  the NES, and stop at the walls. Seasons asks one routine what an item may pass; the hook at
+  07:4BAA adds these squares for those three objects only, for a thrown bomb asks there too
+  and must not land on a block. Monsters' shots still stop at blocks, which on the NES only
+  rocks do. On the overworld everything solid stops a shot; on the NES nothing does.
+  `tools/check_shots.py` tests all this.
 - **Death** and a saved game start again at the entrance of the level, as on the NES. On the
   overworld and in its caves both lead back to the first screen (`_new_game` in
   `seasonal/build.py`), whatever place the file has: that is decided when it is loaded.

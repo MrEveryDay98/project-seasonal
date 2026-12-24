@@ -23,6 +23,7 @@ KEEP = 0xC098                                 # eight bytes that nobody uses: se
 REGISTERS = 0xC090 - 6                        # and these, below the jump of quests.py
 SEEN = 0xC094                                 # what the bank held, after that jump
 NUMBER, SAMPLE = 0x7FFD, 0x4049
+MARGIN = 0x200                                # zeros that may still be data
 DOOR = 0x18E0                                 # free in bank 0, before quests.one_way
 START = 0x0150
 FONT = {
@@ -410,8 +411,13 @@ known:""", START)
 
 def number(gb):
     """Write into each bank which one it is, for the report: Seasons fills what it leaves of
-    a bank with the number, new banks have zeros. A bank that is full keeps its data."""
+    a bank with the number, new banks have zeros. A bank that is full keeps its data. The
+    zeros become $FF, so that whoever gets into a wrong bank is here at once. With zeros the
+    processor went on into video memory, and what it did there hid where the fault was."""
     for bank in range(1, len(gb.data) >> 14):
-        end = (bank + 1) << 14
-        if not any(gb.data[end - 256:end]) or set(gb.data[end - 8:end]) == {bank & 0x7F}:
-            gb.data[(bank << 14) + NUMBER - 0x4000] = bank
+        start, end = bank << 14, (bank + 1) << 14
+        used = len(gb.data[start:end].rstrip(b"\0")) + MARGIN
+        if used < 0x4000:
+            gb.data[start + used:end] = b"\xFF" * (0x4000 - used)
+        if used < 0x4000 or set(gb.data[end - 8:end]) == {bank & 0x7F}:
+            gb.data[start + NUMBER - 0x4000] = bank

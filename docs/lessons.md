@@ -52,6 +52,7 @@ On the final ROMs the scripted play-through passed 984 checks for the first ques
 | py65 | Running NES routines one at a time to cross-check a reader |
 | cynes | Running the whole NES game from Python: true colours and behaviour |
 | PyBoy | Running the built ROM from Python: buttons, memory, saved states, screenshots |
+| mGBA (`libmgba`) | The same through a small C file, [`tools/emulator.c`](../tools/emulator.c), in less than half the time |
 | [`seasonal/asm.py`](../seasonal/asm.py) | A small Game Boy assembler in Python, so the builder needs no toolchain |
 | Pyodide and Playwright | Running the Python builder in a web page, and testing that page |
 
@@ -166,10 +167,11 @@ Scripts that press buttons in an emulator did nearly all the testing. The full s
 - **PyBoy hangs on a blank screen with sound emulation off.** Pass `sound_emulated=True`, even when silent.
 - **PyBoy hooks replace a byte in the ROM.** Put them on the first byte of an instruction. They also take only 8-bit bank numbers.
 - **Stray objects push Link.** Clear shots and boomerangs before measuring where he walks.
-- **Reading memory at the wrong moment.** Wait until the normal memory bank is in, or objects read as garbage.
+- **Reading memory at the wrong moment.** Wait until the normal memory bank is in, or objects read as garbage. Do it in one place, where the emulator is wrapped; writes at the wrong moment are worse, as they spoil the game.
 - **Test setup that skips the game's own steps.** Setting hearts or items by hand can miss flags that the game sets along the way.
 - **A win counted too early.** An empty room also happens when Link falls down the stairs. Check where he is as well.
 - **A test that relies on chance.** One monster only grabbed Link because it happened to walk his way. Steer it to him, from every side.
+- **A slow emulator.** Nearly all the time of a check is emulation. Try a fast emulator early: with the same interface as the first one, the checks need no change. A second emulator also shows which checks lean on exact timing.
 - **Hidden build errors.** Piping a build into `tail` hides its failure, and you then test the old ROM. Use `set -o pipefail` and compare checksums.
 
 ### Rare faults

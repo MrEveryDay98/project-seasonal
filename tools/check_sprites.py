@@ -12,6 +12,8 @@ import argparse
 import collections
 import os
 import sys
+from concurrent.futures import ProcessPoolExecutor
+from types import SimpleNamespace
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)),
                 os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
@@ -27,6 +29,7 @@ CLASSES = {0xF5: ("interaction", pictures.INTERACTIONS), 0xF7: ("enemy", picture
            0x37: ("part", pictures.PARTS), 0x61: ("item", pictures.ITEMS)}
 USED, FIELD = {BOMBS, BOOMERANG, ROD, SWORD, BOW, CANDLE, FLUTE, BAIT}, 0x77
 FADING = 0xC4AB                          # wPaletteThread_mode
+PARTS = "overworld", "levels", "caves", "items"
 FIRST_SLOTS = 0xC680                      # the two buttons, then the bag
 
 
@@ -199,22 +202,34 @@ def clear(m):
         m[a:a + 0x40] = [0] * 0x40
 
 
+def watch(job):
+    """One part, in a game of its own."""
+    nes, rom, part = job
+    w = Watch(NesRom.load(nes), rom)
+    if part == "overworld":
+        overworld(w)
+    elif part == "levels":
+        levels(w, World(NesRom.load(nes), QUEST))
+    elif part == "caves":
+        visits(w)
+    else:
+        items(w)
+    return SimpleNamespace(**{k: getattr(w, k) for k in ("seen", "crowded", "untouched", "wrong", "miscoloured", "unknown")})
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("nes")
     p.add_argument("rom")
-    p.add_argument("what", nargs="?", choices=("overworld", "levels", "caves", "items"))
+    p.add_argument("what", nargs="?", choices=PARTS)
     a = p.parse_args()
-    nes = NesRom.load(a.nes)
-    w = Watch(nes, a.rom)
-    if a.what in (None, "overworld"):
-        overworld(w)
-    if a.what in (None, "levels"):
-        levels(w, World(nes, QUEST))
-    if a.what in (None, "caves"):
-        visits(w)
-    if a.what in (None, "items"):
-        items(w)
+    with ProcessPoolExecutor() as pool:
+        w, *others = pool.map(watch, [(a.nes, a.rom, part) for part in ([a.what] if a.what else PARTS)])
+    for o in others:
+        w.seen, w.crowded, w.untouched = w.seen + o.seen, w.crowded + o.crowded, w.untouched and o.untouched
+        for all_of_it, more in (w.wrong, o.wrong), (w.miscoloured, o.miscoloured), (w.unknown, o.unknown):
+            for what, (n, where) in more.items():
+                all_of_it.setdefault(what, [0, where])[0] += n
     print(f"{w.seen} sprites seen; {w.crowded} frames with more than ten in a line")
     for name, found in ("not from the NES", w.wrong), ("in wrong colours", w.miscoloured), \
             ("without a picture", w.unknown):

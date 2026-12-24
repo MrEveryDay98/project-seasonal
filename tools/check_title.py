@@ -4,7 +4,7 @@ Boots without touching a button, so the intro has to lead to our title by itself
 """
 import sys
 
-from pyboy import PyBoy
+from emulator import PyBoy
 
 STAGE, STEP = 0xC2E6, 0xC2E7        # of what comes before the menu; the story is stage 2, the title 3
 TIME, FADING = 0xCBB3, 0xC4AB

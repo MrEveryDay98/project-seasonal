@@ -2,7 +2,7 @@
 
     python tools/check_map.py build/seasonal.gbc [screenshot.png]
 
-Needs `pip install pyboy pillow`. Takes about ten seconds; exits non-zero if a
+Needs an emulator, see emulator.py, and `pip install pillow`. Takes about ten seconds; exits non-zero if a
 check fails.
 """
 import sys

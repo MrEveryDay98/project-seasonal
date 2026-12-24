@@ -10,7 +10,7 @@ key from a shop.
 import os
 import sys
 
-from pyboy import PyBoy
+from emulator import PyBoy
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
 from playtest import COLLISION, Game, HEALTH, LAYOUT, QUEST, SWORD_LEVEL, TEXT_ACTIVE  # noqa: E402

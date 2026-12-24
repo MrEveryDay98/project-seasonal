@@ -6,7 +6,7 @@ between: the cartridge's memory goes to a file, and a new emulator starts from i
 import os
 import sys
 
-from pyboy import PyBoy
+from emulator import PyBoy
 
 from playtest import HEALTH, QUEST, ROOM, Game
 sys.path.insert(0, __file__.rsplit("/", 2)[0])

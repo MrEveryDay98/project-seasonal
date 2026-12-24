@@ -2,7 +2,7 @@
 
     python tools/check_look.py NES.nes SEASONS.gbc build/seasonal.gbc [pictures/] [parts]
 
-Loads every overworld screen, cave and room of the levels in PyBoy and draws what is in
+Loads every overworld screen, cave and room of the levels and draws what is in
 video memory. Overworld squares must equal the NES map except where our map differs on
 purpose; in the levels the floor and the walls must be the NES's; and no tile that came
 from Seasons may be left anywhere. The parts, all if none is named: overworld, levels,
@@ -11,9 +11,13 @@ must be the NES's as well; menus, a walk through every other screen in both look
 none of the shapes that Seasons shows there may be seen in the other. Exits non-zero if
 something is wrong.
 """
+import contextlib
+import io
 import os
 import sys
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from functools import cache
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from PIL import Image
@@ -29,7 +33,8 @@ from seasonal.tileset import CACTUS, DROP, FIRST_CAVE, ROWS, Tileset, W
 from seasonal.world import World
 
 SETTLE = 40
-PARTS = [a for a in sys.argv[1:] if a in ("overworld", "levels", "doors", "caves", "secrets", "menus")]
+ALL = "overworld", "levels", "doors", "caves", "secrets", "menus"
+PARTS = [a for a in sys.argv[1:] if a in ALL]
 
 
 class Screen:
@@ -43,6 +48,7 @@ class Screen:
         raw = bytes(m[2, 0xDE80:0xDEC0])
         words = [raw[i] | raw[i + 1] << 8 for i in range(0, 64, 2)]
         self.colours = [tuple(c >> s & 31 for s in (0, 5, 10)) for c in words]
+        self.tile = cache(self.tile)            # most of a screen is a few tiles over and over
 
     def dots(self, column, row):
         """Eight rows of eight dots, 0-3 each, and their palette."""
@@ -63,23 +69,19 @@ class Screen:
         return [[self.colours[palette * 4 + d] for d in r] for r in rows]
 
     def picture(self, columns, rows):
-        im = Image.new("RGB", (8 * columns, 8 * rows))
-        dots = im.load()
-        for r in range(rows):
-            for c in range(columns):
-                for y, line in enumerate(self.tile(c, r)):
-                    for x, dot in enumerate(line):
-                        dots[8 * c + x, 8 * r + y] = tuple(v * 255 // 31 for v in dot)
-        return im
+        bright = {c: bytes(v * 255 // 31 for v in c) for c in self.colours}
+        lines = [b"".join(bright[dot] for c in range(columns) for dot in self.tile(c, r)[y])
+                 for r in range(rows) for y in range(8)]
+        return Image.frombytes("RGB", (8 * columns, 8 * rows), b"".join(lines))
 
 
 def nes_square(tiles, square, colours):
     """16 rows of 16 colours."""
-    out = [[None] * 16 for _ in range(16)]
+    out, colours = [[None] * 16 for _ in range(16)], [rgb555(c) for c in colours]
     for i, t in enumerate(square):
         for y in range(8):
             for x in range(8):
-                out[(i & 1) * 8 + y][(i >> 1) * 8 + x] = rgb555(colours[tiles[t][y][x]])
+                out[(i & 1) * 8 + y][(i >> 1) * 8 + x] = colours[tiles[t][y][x]]
     return out
 
 
@@ -278,7 +280,8 @@ def in_view(gb):
     vram = [bytes(m[b, 0x8000:0x8FFF]) + b"\0" for b in (0, 1)]
     for y in range(18):
         for x in range(20):
-            data = list(picture.crop((8 * x, 8 * y, 8 * x + 8, 8 * y + 8)).getdata())
+            raw = picture.crop((8 * x, 8 * y, 8 * x + 8, 8 * y + 8)).tobytes()
+            data = [tuple(raw[i:i + 3]) for i in range(0, 192, 3)]
             yield f"at {x},{y}", [data[i:i + 8] for i in range(0, 64, 8)]
     for i in range(0, 160, 4):
         y, x, n, a = m[0xFE00 + i:0xFE04 + i]
@@ -353,6 +356,7 @@ def walk(rom, look, starts):
 
 
 VINES = {f"at {x},{y}" for x in range(20) for y in range(11)}      # of the title: the NES's in both looks
+WAVES = {f"at {x},{y}" for x in range(6, 10) for y in range(12, 18)}     # and so are those that fall below it
 COPY, SIGN = 3, 4                          # lines of the list of files
 
 
@@ -380,7 +384,7 @@ def check_menus(rom, world, out):
     for name, g in walk(rom, 0, starts):
         names.append(name)
         for where, rows in in_view(g.gb):
-            if name == "title" and where in VINES:
+            if name == "title" and where in VINES | WAVES:
                 continue
             if telling(rows) and turned(rows) not in ours:
                 old.setdefault(turned(rows), name)
@@ -401,27 +405,36 @@ def check_menus(rom, world, out):
     return wrong
 
 
-def main():
-    nes, seasons, rom, *more = (a for a in sys.argv[1:] if a not in PARTS)
-    out = more[0] if more else None
-    if out:
-        os.makedirs(out, exist_ok=True)
+def run(job):
+    """One part, in a game of its own. Returns what it found wrong, and what it printed."""
+    part, nes, seasons, rom, out = job
     world = World(NesRom.load(nes), QUEST)
     ts = Tileset(world, GbRom.load(seasons))
     game = Game(rom)
     game.gb.tick(200, True)
     game.gb.memory[options.LOOK] = 1
     game.new_game()
-    wrong = []
-    for part, check in (("overworld", lambda: check_overworld(game, world, ts, out)),
-                        ("levels", lambda: check_levels(game, world, dungeons.Levels(world), out)),
-                        ("doors", lambda: check_doors(game, world, dungeons.Levels(world), out)),
-                        ("caves", lambda: check_caves(game, world, out)),
-                        ("secrets", lambda: check_secrets((nes, seasons, rom), out)),
-                        ("menus", lambda: check_menus(rom, world, out))):
-        if not PARTS or part in PARTS:
-            wrong += check()
+    with contextlib.redirect_stdout(io.StringIO()) as told:
+        wrong = {"overworld": lambda: check_overworld(game, world, ts, out),
+                 "levels": lambda: check_levels(game, world, dungeons.Levels(world), out),
+                 "doors": lambda: check_doors(game, world, dungeons.Levels(world), out),
+                 "caves": lambda: check_caves(game, world, out),
+                 "secrets": lambda: check_secrets((nes, seasons, rom), out),
+                 "menus": lambda: check_menus(rom, world, out)}[part]()
     game.close()
+    return wrong, told.getvalue()
+
+
+def main():
+    nes, seasons, rom, *more = (a for a in sys.argv[1:] if a not in ALL)
+    out = more[0] if more else None
+    if out:
+        os.makedirs(out, exist_ok=True)
+    wrong = []
+    with ProcessPoolExecutor() as pool:
+        for found, told in pool.map(run, [(part, nes, seasons, rom, out) for part in PARTS or ALL]):
+            wrong += found
+            print(told, end="")
     for where, n in Counter(w.split(":")[0].rsplit(" ", w.count(",") and ":" not in w)[0] for w in wrong).items():
         print(f"  wrong: {where}: {n}, such as {next(w for w in wrong if w.startswith(where))}")
     print("ok" if not wrong else f"{len(wrong)} wrong")

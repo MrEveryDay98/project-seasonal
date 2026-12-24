@@ -1,8 +1,8 @@
-"""Drive the built ROM in PyBoy: start a new game and walk between rooms.
+"""Drive the built ROM in an emulator: start a new game and walk between rooms.
 
     python tools/playtest.py build/seasonal.gbc [screenshot.png]
 
-Needs `pip install pyboy pillow`. Exits non-zero if a check fails.
+Needs an emulator, see emulator.py, and `pip install pillow`. Exits non-zero if a check fails.
 """
 import os
 import shutil
@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 from PIL import Image
-from pyboy import PyBoy
+from emulator import PyBoy
 
 GROUP, ROOM, LINK_Y, LINK_X = 0xCC49, 0xCC4C, 0xD00B, 0xD00D
 TEXT_ACTIVE, SWORD_LEVEL, ITEM_B = 0xCBA0, 0xC6AC, 0xC680

@@ -82,10 +82,18 @@ the same place.
 
     python -m pytest                              # no ROM needed
 
-Those that play the game look at the first quest; put `QUEST=2` before them for the second.
+All of those below at once, several at a time, on a ROM with both quests and one with only the first:
+
+    python tools/check_all.py path/to/nes.nes path/to/seasons.gbc both.gbc first.gbc
+
+They play the game in an emulator: in mGBA, which is the faster, if there is a C compiler and its
+library (`apt install gcc libmgba-dev`), or else in PyBoy (`pip install pyboy`). A few need PyBoy.
+`tools/emulator.py` chooses; put `EMULATOR=pyboy` before a check to have it the other way.
+
+One by one, they look at the first quest; put `QUEST=2` before them for the second.
 
     python tools/crosscheck_6502.py path/to/nes.nes   # needs py65
-    python tools/playtest.py build/seasonal.gbc       # needs pyboy, pillow
+    python tools/playtest.py build/seasonal.gbc       # needs pillow
     python tools/check_caves.py path/to/nes.nes build/seasonal.gbc doors   # or wares, keys
     python tools/check_secrets.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc   # items, secrets, crossings
     python tools/check_foes.py path/to/nes.nes build/seasonal.gbc   # fights every dungeon monster

@@ -3,6 +3,8 @@
 The console puts out a picture, not numbers, so there is no exact palette. This is the
 one the NESdev wiki gives for the console's usual picture chip.
 """
+from functools import cache
+
 NES = bytes.fromhex(
     "666666002a881412a73b00a45c007e6e0040670600561d00333500 0b4800005200004f0800404d000000000000000000"
     "adadad155fd94240ff7527fea01accb71e7bb531209949 006b6d00388700 0c9300008f32007c8d000000000000000000"
@@ -16,6 +18,7 @@ def rgb(index):
     return tuple(NES[(index & 63) * 3:(index & 63) * 3 + 3])
 
 
+@cache
 def rgb555(index):
     """The same as the Game Boy Color has it, 0-31 each."""
     return tuple((c * 31 + 127) // 255 for c in rgb(index))

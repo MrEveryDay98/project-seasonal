@@ -8,7 +8,7 @@ import sys
 
 from pyboy import PyBoy
 
-from playtest import HEALTH, ROOM, Game
+from playtest import HEALTH, QUEST, ROOM, Game
 sys.path.insert(0, __file__.rsplit("/", 2)[0])
 from seasonal import options  # noqa: E402
 
@@ -133,7 +133,8 @@ def main():
         check(f"file {slot + 1}: comes back after the power was off {[hex(a) for a in odd]}", not odd)
         check(f"file {slot + 1}: sword {m[SWORD_LEVEL]}, {m[RUPEES]:02x} Rupees, {m[HEALTH + 1] // 4} hearts",
               (m[SWORD_LEVEL], m[RUPEES], m[HEALTH + 1] // 4) == (slot + 1, 0x17 * (slot + 1), 4 + slot))
-        check(f"file {slot + 1}: starts on screen {m[ROOM]:02x}", m[ROOM] == m[RESPAWN + 1])
+        check(f"file {slot + 1}: starts at the first screen {[hex(v) for v in g.state]}",
+              g.state == (4, 0x77, 0x58, 0x68))
         m[RUPEES] = 0x99
         if slot == 0:                              # turned off without saving
             g.off_and_on()
@@ -219,6 +220,33 @@ def main():
     g.shot()
     check(f"after his death all he had is saved: {m[RUPEES]:02x} Rupees, {m[DEATHS]} death, {m[HEALTH] / 4} hearts",
           m[RUPEES] == 0x42 and m[DEATHS] == 1 and m[HEALTH] >= 12)
+
+    # --- where he comes back: the entrance of the level, or the first screen ------------
+    first, level = (4, 0x77), (4, {1: 0xF3, 2: 0xF7}[QUEST])
+    for name, place, there in (("the overworld", (4, 0x67), first), ("a cave", (5, 0x77), first),
+                               ("Level 1", level, level)):
+        for dying in False, True:
+            m = g.gb.memory
+            for i, v in enumerate((0x80 | place[0], place[1], 1, 0x87, 3)):      # as through a door
+                m[0xCC63 + i] = v
+            g.gb.tick(200, True)
+            for _ in range(15):                    # the name of the level, or what the old man says
+                if not m[0xCBA0]:
+                    break
+                g.press("a", wait=30)
+            check(f"in {name}", g.state[:2] == place)
+            if dying:
+                m[HEALTH] = 0
+                g.gb.tick(500, True)
+                g.press("a", wait=500)             # go on
+            else:
+                g.save(stop=True)
+                g.off_and_on()
+                g.files()
+                g.start(2)
+            g.shot()
+            check(f"{'dying' if dying else 'save and quit'} in {name} leads to {[hex(v) for v in g.state]}",
+                  g.state[:2] == there and (there == level or g.state[2:] == (0x58, 0x68)))
     if len(sys.argv) > 2:
         g.save_shots(sys.argv[2])
     g.close()

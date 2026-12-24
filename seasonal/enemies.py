@@ -4,6 +4,7 @@ The NES tells us which monsters a screen has and how many. Each becomes one
 entry in a Seasons object list, and the game finds an open square for it, away
 from the side the player comes in from.
 """
+from .asm import assemble
 from .tileset import ARMOS, GROUNDS, ROWS, SAND, W, WATERS
 
 OBJECT_BANK, LISTS, LISTS_END = 0x11, 0x6800, 0x6B00
@@ -29,6 +30,8 @@ KINDS = {
 BOULDERS, POND_FAIRY = 0x1F, 0x2F
 
 ZORA, STATUE, FAIRY = 0x08, 0x1D, 0x38
+MAKE_ALL, MAKE_ALL_END = 0x593A, 0x5955    # bank $0C: made an Armos of each statue
+WATCH, WATCH_END = 0x59C0, 0x5A34          # and the other kind of Armos, which we do not use
 RIVER = 0x08                   # screen attribute: a Zora lives in the water
 
 ROCK, TUMBLING = 0x48, 6       # the boulders of a late boss fight, and our addition to them
@@ -46,6 +49,7 @@ def install(gb, world, ts):
         raise ValueError("the monsters do not fit in their bank")
     gb.write(OBJECT_BANK, LISTS, b"".join(where))
     gb.write(OBJECT_BANK, POINTERS, b"".join(where[d].to_bytes(2, "little") for d in lists))
+    _armos(gb)
     _leevers(gb)
     _tumbling_rocks(gb)
 
@@ -71,13 +75,125 @@ def room_objects(world, ts, room):
         out += bytes([0xF7, 3, ZORA, 0, 0, 0])
     statues = {tile[s] for s in squares if nes[s] in ARMOS}
     if statues:
-        # One object turns every statue on the screen into a sleeping Armos. It
-        # needs to know the statue's tile and what to leave in its place.
+        # One object watches every statue on the screen: see _armos. It needs to
+        # know the statue's tile and what to leave in its place.
         ground = [tile[s] for s in squares if nes[s] in GROUNDS | {SAND}]
         plain = max(sorted(set(ground)), key=ground.count)
         for t in sorted(statues):
             out += bytes([0xF7, 1, STATUE, 0, t, plain])
     return bytes(out) + b"\xFF"
+
+
+def _armos(gb):
+    """Statues are scenery until Link touches one, and the sword cuts an Armos.
+
+    Seasons made each statue on the screen a monster of its own that waited for Link. That is
+    slow with a dozen of them, and there is only room for sixteen. Here the object that used
+    to make them stays, and makes an Armos only from the statue Link is touching.
+    """
+    start, _ = assemble(f"""
+    ld h,a                  ; what happened to it, if this is an Armos
+    ld e,$82
+    ld a,(de)
+    rlca
+    ld a,h
+    jp c,$4051              ; ecom_checkHazards
+    pop hl
+    ld e,$84
+    ld a,(de)
+    or a
+    jp nz,{WATCH}
+    inc a
+    ld (de),a
+    ld e,$A4                ; nothing can touch the watcher, and it does not count
+    xor a
+    ld (de),a
+    jp $249F                ; decNumEnemies""", MAKE_ALL)
+    watch, _ = assemble("""
+    ld a,($D00B)            ; the squares within 12 pixels of Link: two rows and two columns,
+    sub 3                   ; which may be the same one twice
+    ld b,a
+    call row
+    ld a,b
+    add a,9
+row:
+    and $F0
+    ld l,a
+    ld a,($D00D)
+    sub 5
+    call square
+    add a,9
+square:
+    push af
+    swap a
+    xor l
+    and $0F
+    xor l
+    ld l,a
+    ld h,$CF
+    cp $B0                  ; below the room
+    jr nc,no
+    ld e,$8B
+    ld a,(de)
+    cp (hl)
+    call z,touched
+no:
+    pop af
+    ret
+touched:
+    push bc
+    push hl
+    ld b,l
+    ld hl,$D081
+other:                      ; has this statue woken already?
+    ld a,(hl)
+    cp $1D
+    jr nz,next
+    inc l
+    bit 7,(hl)
+    jr z,next
+    ld l,$84
+    ld a,(hl)
+    cp $0B                  ; one that walks has left its square
+    jr nc,next
+    ld l,$8B
+    ld a,(hl)
+    swap a
+    ld l,$8D
+    xor (hl)
+    and $0F
+    xor (hl)
+    swap a
+    cp b
+    jr z,wake
+next:
+    ld l,$81
+    inc h
+    ld a,h
+    cp $E0
+    jr nz,other
+    ld l,b
+    call $5A34              ; armos_spawnArmosAtPosition
+    jr done
+wake:                       ; as soon as it stands ready, even if Link was only just hurt
+    ld l,$84
+    ld a,(hl)
+    cp 8
+    jr nz,done
+    inc (hl)
+done:
+    pop hl
+    pop bc
+    ret""", WATCH)
+    if len(start) > MAKE_ALL_END - MAKE_ALL or len(watch) > WATCH_END - WATCH:
+        raise ValueError("the code for the statues does not fit")
+    gb.write(0x0C, 0x58CB, b"\xCD" + MAKE_ALL.to_bytes(2, "little"), expect=b"\xCD\x51\x40")
+    gb.write(0x0C, MAKE_ALL, start, expect=b"\x1E\x8B\x1A\x47\x21\x00\xCF")
+    gb.write(0x0C, WATCH, watch, expect=b"\x1A\xD6\x08\xC7")
+    # The sword bounced off this kind. Now it is hurt like any other monster, and takes
+    # three hits of the first sword, two of the second or one of the third, as on the NES.
+    gb.write(0x0C, 0x5992, b"\x3E\x10", expect=b"\x3E\x1D")
+    gb.write(0x0C, 0x5928, bytes(2), expect=b"\x28\x03")          # the other kind's extra health
 
 
 def _leevers(gb):

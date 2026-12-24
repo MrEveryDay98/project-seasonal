@@ -64,7 +64,9 @@ code. Only the tables at the top of the file know about particular levels.
 - **Dark rooms** have Seasons' unlit torches in the corners. As on the NES, one flame of
   the candle lights the room, wherever it burns. Ganon's room lights up by itself.
 - **Keys** are one shared count, `wDungeonSmallKeys[0]`, as on the NES.
-- **Death** and "save and continue" start again at the entrance of the level.
+- **Death** and a saved game start again at the entrance of the level, as on the NES. On the
+  overworld and in its caves both lead back to the first screen (`_new_game` in
+  `seasonal/build.py`), whatever place the file has: that is decided when it is loaded.
 - A dying boss sets bit 7 of its room's flags, the bit that also brings out hidden stairs.
   Boss rooms of the second quest have some, and in others a block stands where they appear:
   there the stairs are ours, with bit 6 (`own stairs`).
@@ -116,6 +118,10 @@ behaviour, health and drops, placed on a random open square.
 - Zoras come up in any screen the NES gives a river Zora. Water has one of the
   engine's water ids for this.
 - Every statue is a sleeping Armos, and pushing any gravestone wakes a Ghini.
+  Seasons made a monster of each statue on the screen, all waiting for Link. With the dozen
+  outside Level 6 the game ran at half its speed. Now one object watches the squares
+  around Link, and makes an Armos of the statue he touches. The sword hurts it as on the
+  NES: three hits of the first, two of the second, one of the third.
   Beating the Ghini that was there from the start beats the rest too.
 - Leevers only searched the area of a small room; they now use the whole screen.
 - Boulders are an extra kind of Seasons' boulder part that bounces down the screen

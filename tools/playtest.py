@@ -181,7 +181,31 @@ def play_monsters(g, check):
     g.shot()
     check("touching a statue wakes one Armos",
           sum(f[0] == armos and f[2] > 8 for f in g.monsters()) == 1 and not g.solid(y, x))
-    g.heal()
+    m[LINK_Y] = 0x98
+    g.gb.tick(60, True)
+    hits, a = 0, next(a for a in range(0xD080, 0xE080, 0x100) if m[a] and m[a + 1] == armos and m[a + 2] & 0x80)
+    for _ in range(60):
+        g.heal()
+        if not m[a] or m[a + 1] != armos or not m[a + 0x29]:
+            break
+        if m[a + 0x2B]:
+            g.gb.tick(4, True)
+            continue
+        health = m[a + 0x29]
+        m[LINK_Y], m[LINK_X], m[0xD008] = m[a + 0x0B] + 14, m[a + 0x0D], 0
+        g.press("b", wait=11)
+        hits += m[a + 0x29] < health
+    check(f"the first sword beats it in three hits ({hits})", hits == 3)
+
+    g.warp(0x22, 0x88, 0x78)
+    first, seen = m[0xCC00], 0
+    g.gb.button_press("left")
+    for _ in range(300):
+        g.gb.tick(1, False)
+        g.heal()
+        first, seen = m[0xCC00], seen + (m[0xCC00] != first)
+    g.gb.button_release("left")
+    check(f"no slowdown among the dozen statues of Level 6 ({seen} of 300 frames)", seen > 260)
 
 
 def main():

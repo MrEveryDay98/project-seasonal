@@ -7,6 +7,7 @@ those rooms can be blanked in place. New data goes into banks $40 and up.
 from . import (bossart, caves, crash, dungeons, enemies, foes, items, mapscreen, music, neslook,
                nessprites, options, quests, second, secrets, shield, stab, story, title)
 from . import settings as settings_screen
+from .asm import assemble
 from .caves import write_layouts
 from .gbrom import GbRom
 from .tileset import BASE_GFX, REGION_PALETTES, Tileset, compress_layouts
@@ -195,3 +196,24 @@ def _new_game(gb):
     at = 0x7F80
     gb.write_free(7, at, entries)
     gb.write(7, 0x417A, ptr(at), expect=ptr(0x419D))
+    # As on the NES, a saved game goes on at the entrance of the level, or at the start if
+    # it was saved on the overworld or in one of its caves. The same goes for dying. This
+    # takes the place of a check for a shop that only a Game Boy Advance could enter.
+    code, _ = assemble(f"""
+    ld a,($C62C)            ; the room; those of the levels are from $80 on
+    rlca
+    jr c,done
+    ld hl,$C62B
+    ld a,{GROUP}
+    ld (hl+),a
+    ld a,{START_ROOM}
+    ld (hl+),a
+    inc l
+    ld a,2                  ; facing down
+    ld (hl+),a
+    ld a,{START_Y}
+    ld (hl+),a
+    ld (hl),{START_X}
+done:""", 0x57D1)
+    gb.write(1, 0x57D1, code.ljust(0x57F8 - 0x57D1, b"\0"),
+             expect=bytes.fromhex("F096073822212BC62A6E6701AF03"))

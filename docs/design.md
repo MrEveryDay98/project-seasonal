@@ -177,8 +177,8 @@ with the real weapons and checks what is left.
 - **Two games in one.** `build_quest` makes each quest as a ROM of its own, and
   `quests.join` puts the second into banks `$80-$FF`. The game only knows the numbers of the
   first. It sets a bank with `ld ($2222),a` everywhere, 325 times, and `one_way` turns each into
-  a call of a routine at `$C090`, in RAM, which adds `$80` in the second quest. Loading a file
-  puts the right routine there, from `wFileIsHeroGame`; turning the console on puts the first
+  a call of `$C090`, in RAM. There is a jump to one of two routines in bank 0; the one of the
+  second quest adds `$80`. Loading a file puts the right jump there, from `wFileIsHeroGame`; turning the console on puts the first
   one there before anything else. So write `ld ($2222),a` as ever, but no other way. Bank 0 is always in sight and must be the same in both (`join`
   makes sure); so must bank 7, which is running at that moment. Everything else may differ, so
   code that only the second quest needs is only in its half. The ROM is 4 MB.

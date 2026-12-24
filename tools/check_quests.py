@@ -74,7 +74,7 @@ def main():
     # A flash cartridge showed the wrong quest when this took the ninth bit of a bank's number
     check(f"the ROM is of a usual size: {len(rom) >> 20} MB, the header says {32 << rom[0x148] >> 10}",
           len(rom) == 32768 << rom[0x148] == quests.SIZE <= 0x400000)
-    check("every change of bank asks for the quest", quests.SET_BANK not in rom)
+    check("every change of bank asks for the quest", rom.count(quests.SET_BANK) == 4)      # the two routines, in both halves
     g = Two(sys.argv[1])
     names = "Zelda", "ZELD", "LINK"
     for slot, name in enumerate(names):

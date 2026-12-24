@@ -3,8 +3,10 @@
 Each quest is a whole game of its own in the ROM: the first in banks $00-$7F, the second in
 banks $80-$FF. The game only knows the numbers of the first. Everything that sets a bank does
 it with the same instruction, and `one_way` leads all of them through a routine that adds
-$80 in the second quest. It is in RAM, so that the first quest can have a shorter one: up
-to a hundred changes of bank happen in a frame. Bank 0 is always there, so it has to be the
+$80 in the second quest. Each quest has its own, so that the first can have a shorter one: up
+to a hundred changes of bank happen in a frame. A jump in RAM leads to the one of the quest.
+The routines themselves are in bank 0. That need not matter to a cartridge: Seasons itself
+changes banks from RAM while it reads its music. Bank 0 is always there, so it has to be the
 same in both; so does all the code that is running when the quest changes.
 
 There is room above $FF, too, but it takes the ninth bit of the bank's number, which hardly
@@ -18,9 +20,12 @@ from .asm import assemble
 IN_SECOND = 0xC613                       # wFileIsHeroGame, saved with the file
 NAME, DEATHS, TEXT_SPEED = 0xC602, 0xC61E, 0xC629
 FILE, FILE_SIZE = 0xC5B0, 0x550          # what is saved
-SET_BANK_AT = 0xC090                     # the routine; Seasons leaves these bytes alone
-IN_FIRST = b"\xEA\x22\x22\xC9\0\0\0\0"   # ld ($2222),a; ret
-IN_OTHER = b"\xCB\xFF\xEA\x22\x22\xCB\xBF\xC9"      # set 7,a; ld ($2222),a; res 7,a; ret: flags stay
+SET_BANK_AT = 0xC090                     # the jump; Seasons leaves these bytes alone
+ROUTINES = 0x18ED                        # free in bank 0 after crash.py
+SET_FIRST = b"\xEA\x22\x22\xC9"           # ld ($2222),a; ret
+SET_OTHER = b"\xCB\xFF\xEA\x22\x22\xCB\xBF\xC9"     # set 7,a; ld ($2222),a; res 7,a; ret: flags stay
+IN_FIRST = b"\xC3" + ROUTINES.to_bytes(2, "little")
+IN_OTHER = b"\xC3" + (ROUTINES + len(SET_FIRST)).to_bytes(2, "little")
 SECOND = 0x80                            # first bank of the second quest
 SIZE = 0x400000                          # both quests; as large as any game of the time
 ROOM = 0x1900, 0x1922                    # free in bank 0 after nesmenus.py and neslook.py
@@ -68,7 +73,7 @@ lo_2:
     db $FB                               ; ei. It counts from the next change of bank
     pop af
     ret
-set_bank:                                ; backwards, or one_way would change them
+set_bank:                                ; backwards
     db {",".join(map(str, IN_FIRST[::-1]))}
 set_other:
     db {",".join(map(str, IN_OTHER[::-1]))}
@@ -143,7 +148,7 @@ def install(gb):
 def one_way(gb):
     """Lead everything that sets a bank through the routine at SET_BANK_AT. The last step of
     all: until then the instructions stand where they were."""
-    write = "".join(f"ld a,{v}\n ld ({SET_BANK_AT + i}),a\n" for i, v in enumerate(IN_FIRST[:4]))
+    write = "".join(f"ld a,{v}\n ld ({SET_BANK_AT + i}),a\n" for i, v in enumerate(IN_FIRST))
     code, _ = assemble(f"""
     db $F3                               ; di
     {write}
@@ -161,6 +166,8 @@ def one_way(gb):
     for at in found:
         gb.data[at:at + 3] = b"\xCD" + (ROOM[0] if at == START else SET_BANK_AT).to_bytes(2, "little")
     gb.write(0, ROOM[0], code, expect=bytes(len(code)))
+    routines = SET_FIRST + SET_OTHER
+    gb.write(0, ROUTINES, routines, expect=bytes(len(routines)))
 
 
 def join(first, second):

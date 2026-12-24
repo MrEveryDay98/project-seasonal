@@ -11,7 +11,7 @@ import tempfile
 sys.path.insert(0, __file__.rsplit("/", 2)[0])
 from playtest import Game  # noqa: E402
 from pyboy import PyBoy  # noqa: E402
-from seasonal import crash  # noqa: E402
+from seasonal import crash, quests  # noqa: E402
 
 failed = 0
 
@@ -53,7 +53,7 @@ for what, (at, new) in ways.items():
             g.shot()
             g.save_shots("/tmp/crash.png", 1, 3)
         g.press("start", wait=300)
-        check("  START begins again", screen(g.gb)[0].strip() != crash.TITLE and (one_quest or g.gb.memory[0xC090] == 0xEA))
+        check("  START begins again", screen(g.gb)[0].strip() != crash.TITLE and (one_quest or g.gb.memory[0xC090] == quests.IN_FIRST[0]))
     g.close()
 
 folder = tempfile.mkdtemp()

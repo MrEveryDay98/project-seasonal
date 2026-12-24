@@ -24,7 +24,7 @@ CHECKS = {
     "quests": ("check_quests.py", "r"), "rooms": ("check_rooms.py", "nsr"), "options": ("check_options.py", "r"),
     "crash": ("check_crash.py", "r"), "keys": ("check_caves.py", "nr", "keys"), "map": ("check_map.py", "r"),
     "playtest": ("playtest.py", "r"), "title": ("check_title.py", "r"),
-    "shots": ("check_shots.py", "nr"),
+    "shots": ("check_shots.py", "nr"), "damage": ("check_damage.py", "nr"),
 }
 
 

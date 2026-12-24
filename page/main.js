@@ -173,7 +173,7 @@ $("go").onclick = async () => {
   delete trouble.build;
   show();
   $("status").replaceChildren(make("strong", { textContent: "Starting" }), make("div", { className: "bar" }, make("i")));
-  const settings = CHOICES.slice(1, 5).map((c) => `${c.name}=${chosen(c.name)}`).join(",");
+  const settings = CHOICES.filter((c) => !["quests", "art"].includes(c.name)).map((c) => `${c.name}=${chosen(c.name)}`).join(",");
   const answer = await ask("build", { slots: Object.keys(have), settings, art: chosen("art"), alone: chosen("quests") === "first" });
   building = false;
   if (answer.error) { trouble.build = answer.error; console.error(answer.details); }

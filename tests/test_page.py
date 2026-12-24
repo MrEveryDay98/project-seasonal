@@ -53,4 +53,9 @@ def test_the_page_offers_what_the_builder_has():
     for name, values in options.SETTINGS.items():
         line = re.search(rf'name: "{name}".*', script)[0]
         assert re.findall(r'\["(\w+)", ', line) == list(values)
+    # and hands on all of them: whatever is not one of these two is a setting
+    others = {"quests", "art"}
+    assert set(re.findall(r'{ name: "(\w+)", title: "[^"]*", options', script)) == set(options.SETTINGS) | others
+    left_out = re.search(r"CHOICES.filter\(\(c\) => !\[(.*?)\]", script)[1]
+    assert set(re.findall(r'"(\w+)"', left_out)) == others
     assert dict(re.findall(r'slot: "(\w+)".*?md5: "(\w+)"', script, re.S)) == page.CHECKSUMS

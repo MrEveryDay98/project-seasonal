@@ -28,6 +28,7 @@ from seasonal.world import World  # noqa: E402
 BUTTON = dict(N="up", E="right", S="down", W="left")
 NEAR = dict(N=(0x1C, 0x78), E=(0x58, 0xD8), S=(0x90, 0x78), W=(0x58, 0x18))
 ENEMIES, BOOMERANG, BOMBS = 0xCC30, 0x21, 0x03
+HELD = 0x0D                                 # what Link does in the grip of a Like Like
 INVINCIBLE, KNOCKED = 0xD02B, 0xD02D     # how long yet
 SOLID = {0xB0, 0x94, 0xB4, 0xF4}           # first tile of blocks, statues and water
 FRAME = 0xCC00                            # counts the frames of the game
@@ -54,7 +55,7 @@ class Dungeon(Game):
         self.heal()
         for i, v in enumerate((0x80 | group, room, 0, self.clear_spot(group, room), 3)):
             self.gb.memory[0xCC63 + i] = v
-        self.gb.tick(110, True)
+        self.unharmed(110)
 
     def clear_spot(self, group, room):
         if (key := (group, room)) not in self.levels.layouts or key not in self.levels.rooms:
@@ -94,6 +95,8 @@ class Dungeon(Game):
                 m[a + i] = 0
             if m[a + 0x40] and m[a + 0x41] == BOOMERANG:       # it outlives who threw it
                 m[a + 0x40:a + 0x80] = [0] * 0x40
+        if m[0xD004] == HELD:                       # by a Like Like that is no more: it lets go
+            m[0xD005], m[0xD024] = 4, m[0xD024] | 0x80
         m[ENEMIES] = 0
         self.gb.tick(wait, True)
 

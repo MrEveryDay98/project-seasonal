@@ -77,7 +77,14 @@ class Game:
         """Fade to an overworld screen, as if through a door."""
         for i, v in enumerate((0x80 | 4, room, 0, y & 0xF0 | x >> 4, 3)):
             self.gb.memory[0xCC63 + i] = v
-        self.gb.tick(150, True)
+        self.unharmed(150)
+
+    def unharmed(self, frames):
+        """Let time pass while nothing can hurt Link: some monsters take four hearts at once."""
+        for _ in range(frames // 10):
+            self.gb.memory[0xD02B] = 0x80               # from here up he does not blink
+            self.gb.tick(10, True)
+        self.gb.memory[0xD02B] = 0
 
     def monsters(self):
         """(id, subid, state, y, x) of each live enemy."""

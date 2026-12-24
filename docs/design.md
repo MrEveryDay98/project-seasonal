@@ -191,6 +191,14 @@ monsters may step into a doorway, as in Seasons, and come out by themselves.
 Our sheets, one for each of Zelda, the fires, Patra and Lanmola, are in bank $1A from
 $70E0, their pictures in bank $12 from $7C7F, their animations in bank $0C from $7EA0.
 
+- **What they take from Link** (`damage.py`) is read from the NES game's one table for monsters
+  and shots. A monster's number is looked up when it hits him (07:47D7). A shot gets its number
+  when it appears (3F:43F0), from who has fired it: a red Wizzrobe's magic takes four hearts and
+  a blue one's two, but in Seasons it is one shot. Rings come after that. Like Likes and
+  Wallmasters hurt as they take hold of him, which Seasons does not do; so letting go of
+  him must not touch him if he is dying by then, or the game stands still.
+  `tools/check_damage.py` measures every kind and compares it with the NES ROM.
+
 `tools/check_foes.py` goes to a real room for each kind, lets it hurt Link, beats it
 with the real weapons and checks what is left.
 

@@ -4,7 +4,7 @@ The NES overworld takes over Seasons' room group 4 (rooms $00-$7F). It has large
 rooms, and every per-room table is indexed by group, so the original contents of
 those rooms can be blanked in place. New data goes into banks $40 and up.
 """
-from . import (bossart, caves, crash, dungeons, enemies, foes, items, mapscreen, music, neslook,
+from . import (bossart, caves, crash, damage, dungeons, enemies, foes, items, mapscreen, music, neslook,
                nessprites, options, quests, second, secrets, shield, stab, story, title, walk)
 from . import settings as settings_screen
 from .asm import assemble
@@ -73,6 +73,7 @@ def build_quest(world, seasons_path, boss_art, settings, tell, alone=False):
     foes.install(gb, *art)
     if world.quest == 2:
         second.install(gb)
+    damage.install(gb, world.rom)
     tell(.28, "Drawing the map")
     mapscreen.install(gb, world, ts)
     tell(.32, "Writing down the music")

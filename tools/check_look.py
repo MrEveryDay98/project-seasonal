@@ -95,7 +95,7 @@ def go(game, group, room, y=0x58, x=0x78):
     for i, v in enumerate((0x80 | group, room, 0, y & 0xF0 | x >> 4, 3)):
         m[0xCC63 + i] = v
     game.heal()
-    game.gb.tick(110 + SETTLE, True)
+    game.unharmed(110 + SETTLE)
     for _ in range(12):
         if not m[TEXT_ACTIVE]:
             break

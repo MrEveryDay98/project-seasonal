@@ -107,6 +107,7 @@ One by one, they look at the first quest; put `QUEST=2` before them for the seco
     python tools/check_quests.py build/seasonal.gbc   # files of both quests side by side
     QUEST=2 python tools/check_second.py path/to/nes.nes build/seasonal.gbc   # what only the second quest has
     python tools/check_map.py build/seasonal.gbc      # the same
+    python tools/check_labels.py path/to/nes.nes path/to/seasons.gbc build/seasonal.gbc   # the levels' numbers on it
     python tools/check_title.py build/seasonal.gbc    # the title screen
     python tools/check_options.py build/seasonal.gbc  # the settings
     python tools/check_shield.py build/seasonal.gbc   # what the shield stops, and from where

@@ -75,7 +75,7 @@ def build_quest(world, seasons_path, boss_art, settings, tell, alone=False):
         second.install(gb)
     damage.install(gb, world.rom)
     tell(.28, "Drawing the map")
-    mapscreen.install(gb, world, ts)
+    mapscreen.install(gb, world, ts, levels.start)
     tell(.32, "Writing down the music")
     ts.sound_labels, tracks = music.install(gb, world.rom, boss_art.get("ages"), boss_art.get("awakening"))
     screen = settings_screen.install(gb, options.install(gb, settings, dict(music=tracks)))

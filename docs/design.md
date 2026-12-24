@@ -403,7 +403,13 @@ save and go on, save and quit, no save, dying, copy, erase, one or both copies s
 - Only the first palette of the map is changed, to give the brown woods their color.
 - Rooms $00-$7F of any group show the overworld with the marker on that number, so a
   cave shows its own screen. Rooms $80 and up show the game's dungeon map.
-- Pop-ups and place names are turned off. `tools/check_map.py` tests the screen.
+- The number of a level that Link has been in flashes on its screen, by turns with what marks
+  his own place: nine sprites over the map, whose own pictures stay. The visited flag of the
+  room at the level's entrance decides, so saves from before have it too. One routine in bank
+  $4C loads the sprites over some that only pop-ups used (from 02:5F30, with the screen off),
+  one puts them up every frame (from 02:63FB, in place of the jewels). Both looks share them.
+- Pop-ups and place names are turned off. `tools/check_map.py` tests the screen,
+  `tools/check_labels.py` goes into all nine levels and reads their numbers off the picture.
 
 ## Title screen (`seasonal/title.py`)
 

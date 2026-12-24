@@ -5,9 +5,13 @@ tiles of Seasons' overworld map, the one whose picture is most like the screen.
 Both are compared as 7x7 squares of water, grass, rock and so on (the eighth row and
 column of a tile are the grid lines). Only tile numbers are kept here; the
 pictures are read from the user's ROM.
+
+The number of a level that Link has been in flashes on its screen.
 """
 from .art import decompress
-from .caves import ptr
+from .asm import assemble
+from .caves import entrances, ptr
+from .nestiles import tile
 from .tileset import (AUTUMN, CAVE, FALLS, GRAVEYARD, LADDER, ROCK, ROWS, SAND, TREE, W,
                       WATERS)
 
@@ -26,6 +30,20 @@ TREES = ((0x90, LAND), (0x49, LAND))
 DOOR, POND = (0xC6, LAND), (0xCB, COAST)
 DUNGEONS = (0x36, 0x3F, 0x5D, 0x6D, 0x6F, 0x7F, 0xA2, 0xC6)
 CHECKS = (0x11, 0x12, 0x21, 0x22)   # a field of grain: nothing of ours is like it
+
+# The levels' numbers: sprites in the place of pictures that only pop-ups needed, in the
+# colours of Link's marker.
+NUMBERS, LIGHT, DARK, COLOURS = 0x10, 1, 3, 7
+DIGITS = """
+..#. ###. ###. #..# #### .##. #### .##. .##.
+.##. ...# ...# #..# #... #... ...# #..# #..#
+..#. .##. .##. #### ###. ###. ..#. .##. .###
+..#. #... ...# ...# ...# #..# .#.. #..# ...#
+.### #### ###. ...# ###. .##. .#.. .##. .##.
+"""
+VISITED = 0x10                      # flag of a room
+LABELS = 0x44C0                     # in our bank
+NAMES, STUB = 0x612D, 0x612E        # bank 2: the place names, which are turned off
 
 WATER, GRASS, PALE, DIRT, STONE, OTHER = range(6)
 COLORS = {(0, 18, 31): WATER, (14, 29, 0): GRASS, (31, 31, 13): PALE, (25, 17, 0): DIRT,
@@ -171,7 +189,92 @@ def _screen(ts, art):
     return bytes(tiles), bytes(attrs)
 
 
-def install(gb, world, ts):
+def label(n):
+    """A level's number as a sprite: light with a dark edge, inside the lines of the grid."""
+    rows = [line.split()[n - 1] for line in DIGITS.split("\n")[1:6]]
+    ink = {(x + 3, y + 2) for y, row in enumerate(rows) for x, c in enumerate(row) if c == "#"}
+    edge = {(x + dx, y + dy) for x, y in ink for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+    return [[LIGHT if (x, y) in ink else DARK if (x, y) in edge else 0 for x in range(8)] for y in range(8)]
+
+
+def numbers(gb, world, start):
+    """A number flashes on the screen of each level that Link has been in, by turns with
+    what marks his own place. `start` has the group and room of each level's entrance."""
+    where = {cave: room for room, (cave, _, _, _) in entrances(world).items() if cave < 0x10}
+    table = b"".join(ptr((0xC5 + start[n][0]) << 8 | start[n][1])
+                     + bytes([8 * (Y0 + where[n] // 16) + 16, 8 * (X0 + where[n] % 16) + 8]) for n in range(1, 10))
+    tiles = b"".join(tile(label(n)) + bytes(16) for n in range(1, 10))
+    code, at = assemble(f"""
+load:                           ; the screen is off here
+    ld de,tiles
+    ld hl,${0x8000 + 16 * NUMBERS:04x}
+    ld bc,{len(tiles)}
+copy:
+    ld a,(de)
+    inc de
+    ld (hl+),a
+    dec bc
+    ld a,b
+    or c
+    jr nz,copy
+    ret
+draw:                           ; every frame, after the marker and the cursor
+    ld a,($CC00)                ; wFrameCounter
+    and $20
+    ret z
+    ldh a,($9D)                 ; hOamTail
+    ld e,a
+    ld d,$CB
+    ld hl,levels
+    ld b,9
+    ld c,{NUMBERS}
+next:
+    push bc
+    ld a,(hl+)
+    ld c,a
+    ld a,(hl+)
+    ld b,a
+    ld a,(bc)                   ; has he been in the room at its entrance?
+    pop bc
+    and {VISITED}
+    jr z,unknown
+    ld a,(hl+)
+    ld (de),a
+    inc e
+    ld a,(hl+)
+    ld (de),a
+    inc e
+    ld a,c
+    ld (de),a
+    inc e
+    ld a,{COLOURS}
+    ld (de),a
+    inc e
+    jr drawn
+unknown:
+    inc hl
+    inc hl
+drawn:
+    inc c
+    inc c
+    dec b
+    jr nz,next
+    ld a,e
+    ldh ($9D),a
+    ret
+levels:
+    db {",".join(map(str, table))}
+tiles:
+    db {",".join(map(str, tiles))}
+""", LABELS)
+    gb.write_new(BANK, LABELS, code)
+    stubs = [b"\x1E" + bytes([BANK]) + b"\x21" + ptr(at[name]) + b"\xC3\x8A\x00" for name in ("load", "draw")]
+    gb.write(2, STUB, b"".join(stubs))
+    gb.write(2, 0x5F30, b"\xCD" + ptr(STUB), b"\xCD" + ptr(NAMES))
+    gb.write(2, 0x63FB, b"\xC3" + ptr(STUB + len(stubs[0])), b"\xC3\x12\x66")     # not the jewels
+
+
+def install(gb, world, ts, start):
     tiles, attrs = _screen(ts, MapArt(gb))
     code_at, tiles_at = 0x4000, 0x4040
     attrs_at = tiles_at + len(tiles)
@@ -196,7 +299,7 @@ def install(gb, world, ts):
 
     gb.write(2, 0x604D, b"\x70", b"\xF0")               # the cursor wraps at eight rows
     gb.write(2, 0x6083, bytes(4), b"\xCB\x47\x20\x06")  # A does not name the place
-    gb.write(2, 0x612D, b"\xC9", b"\xCD")               # no pop-ups
+    gb.write(2, NAMES, b"\xC9", b"\xCD")                # no pop-ups
     gb.write(2, 0x63EB, bytes(3), b"\xCD\x51\x62")
     gb.write(2, 0x656E, b"\xC9", b"\xC7")               # visited: group 4's flags
     gb.write(2, 0x65A2, b"\x11" + bytes([X0 * 8, Y0 * 8]), b"\x11\x10\x08")   # sprites
@@ -204,3 +307,4 @@ def install(gb, world, ts):
              b"\x11\x10\x10\x21\x22\xD0")
     colors = b"".join(ptr(r | g << 5 | b << 10) for r, g, b in FALL_COLORS)
     gb.write(*PALETTES, colors)
+    numbers(gb, world, start)

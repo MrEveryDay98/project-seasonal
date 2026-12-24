@@ -81,7 +81,7 @@ def small_map(look, t, world):
     frame += [t.black] * 8 + [t.letter(c, STRESS) for c in "MAP"]
     corner = t.take(0x69, (0, 1, 1, 1)) + t.take(0x6E, (0, 1, 1, 1))
     # The NES has a green square for Link. This sprite is shown upside down.
-    spot = tile([[(1 if 2 <= x < 6 and 1 <= y < 5 else 3) if 1 <= x < 7 and y < 6 else 0 for x in range(8)]
+    spot = tile([[(2 if 2 <= x < 6 and 1 <= y < 5 else 3) if 1 <= x < 7 and y < 6 else 0 for x in range(8)]
                  for y in range(8)])
     header = look.header("gfx", [
         (0x9000, 0, b"".join(frame)), (0x8800, 1, b"".join(slots)), (0x9000 + 16 * UNSEEN, 1, tile([[0] * 8] * 8)),
@@ -90,5 +90,5 @@ def small_map(look, t, world):
     colours = {0: (BLUE, RED, WHITE, BLACK), 2: (GREY, RED, WHITE, BLACK)}
     colours.update({FREE[i]: tuple(known[tuple(c)] for c in s + [s[0]] * (4 - len(s))) for i, s in enumerate(sets)})
     look.palettes(colours, 0x07)
-    look.palettes({6: (BLACK, RED, WHITE, WHITE), 7: (BLACK, GREEN, GREEN, BLACK)}, 0x07, sprites=True)
+    look.palettes({6: (BLACK, RED, WHITE, WHITE), 7: (BLACK, WHITE, GREEN, BLACK)}, 0x07, sprites=True)
     return header

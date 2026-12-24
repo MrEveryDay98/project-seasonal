@@ -60,6 +60,29 @@ class Dungeon(Game):
         return min((p for p in range(0x11, 0x9E) if p & 15 in range(1, 14) and grid[p] == 0xA0),
                    key=lambda p: abs((p >> 4) - 8) + abs((p & 15) - 7))
 
+    def climb(self, ladder):
+        """Up out of a cellar, and off the stairs at once: who stays there may be pushed back
+        down by a monster, such as the Patra above one cellar of Level 9."""
+        below = self.state[:2]
+        self.place(0x28, LADDERS[ladder] * 16 + 8)
+        self.press("up", hold=70, wait=0)
+        for _ in range(170):
+            self.gb.tick(1, True)
+            m = self.gb.memory
+            if self.state[:2] != below and m[0xD000] and m[0xD004] == 1:
+                up, y, x = self.state[:2], self.state[2] >> 4, self.state[3] >> 4
+                grid = self.levels.layouts[up]
+                y, x = min(((v, h) for v in range(1, 10) for h in range(1, 14)
+                            if grid[v * 16 + h] == 0xA0 and abs(v - y) + abs(h - x) > 1),
+                           key=lambda at: abs(at[0] - y) + abs(at[1] - x))
+                self.place(y * 16 + 8, x * 16 + 8)
+                still = 0                      # until the room has opened: $CD00 is 1 for good
+                while still < 15:
+                    self.gb.tick(1, True)
+                    still = (still + 1) * (m[0xCD00] == 1)
+                return up
+        return self.state[:2]
+
     def clear(self, wait=80):
         """Take the monsters away and let the room notice."""
         m = self.gb.memory
@@ -325,9 +348,8 @@ def check_cellar(g, key):
             g.close_text()
             g.check(f"{name}: item {cellar['item']:02x}", g.flags() & 0x20)
         out = len(ends) - 1 - i
-        g.place(0x28, LADDERS[out] * 16 + 8)
-        g.press("up", hold=70, wait=170)
-        g.check(f"{name}: up the ladder to {ends[out]:02x}", g.state[:2] == (key[0], ends[out] | 0x80))
+        up = g.climb(out)
+        g.check(f"{name}: up the ladder to {ends[out]:02x}", up == g.state[:2] == (key[0], ends[out] | 0x80))
 
 
 def check_rooms(args):

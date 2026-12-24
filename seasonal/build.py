@@ -90,6 +90,7 @@ def build_quest(world, seasons_path, boss_art, settings, tell, alone=False):
     nessprites.install(gb, world, dungeons.monsters(world))
     _new_game(gb)
     quests.install(gb)
+    crash.guard(gb)
     if not alone:
         quests.one_way(gb)
     crash.install(gb, 128 if alone else 256)

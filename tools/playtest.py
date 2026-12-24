@@ -12,6 +12,9 @@ import tempfile
 from PIL import Image
 from emulator import PyBoy
 
+sys.path.insert(0, __file__.rsplit("/", 2)[0])
+from seasonal import crash  # noqa: E402
+
 GROUP, ROOM, LINK_Y, LINK_X = 0xCC49, 0xCC4C, 0xD00B, 0xD00D
 TEXT_ACTIVE, SWORD_LEVEL, ITEM_B = 0xCBA0, 0xC6AC, 0xC680
 LAYOUT, COLLISION, HEALTH = 0xCF00, 0xCE00, 0xC6A2
@@ -28,6 +31,15 @@ class Game:
         self.gb = PyBoy(path, window="null", cgb=True, sound_emulated=True)
         self.gb.set_emulation_speed(0)
         self.shots = []
+        self.may_fail = False                   # is a fault meant to happen?
+        self._tick, self.gb.tick = self.gb.tick, self._careful
+
+    def _careful(self, *args, **more):
+        """No play may set off the guard against crashes: see seasonal/crash.py."""
+        going = self._tick(*args, **more)
+        if not self.may_fail and self.gb.frame_count > 200 and self.gb.memory[crash.SAVED]:
+            raise AssertionError(f"the game had a fault at frame {self.gb.frame_count}")
+        return going
 
     def close(self):
         self.gb.stop(save=False)

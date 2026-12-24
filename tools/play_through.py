@@ -29,7 +29,7 @@ from playtest import HEALTH, ITEM_B, QUEST, SWORD_LEVEL, TEXT_ACTIVE, play_cave 
 from seasonal import caves, ending, items, quests, secrets  # noqa: E402
 from seasonal.build import START_ROOM  # noqa: E402
 from seasonal.dungeons import (BLOCK_DOOR, CELLAR_ITEM_AT, CLEAR, GANON, KEY, HEART,  # noqa: E402
-                               FALSE_WALL, LADDERS, NOTHING, SIDES, STEP, TRIFORCE, Levels, person)
+                               FALSE_WALL, NOTHING, SIDES, STEP, TRIFORCE, Levels, person)
 from seasonal.foes import DUNGEON_KINDS, ZELDA  # noqa: E402
 from seasonal.gbrom import GbRom  # noqa: E402
 from seasonal.items import ITEMS  # noqa: E402
@@ -562,8 +562,7 @@ class Hero(Arena):
             self.need(f"{name}: {ITEMS[c['item']].name}", self.flags() & 0x20 and self.has(c["item"]))
         ends = [c["left"]] if c["cellar"] else [c["left"], c["right"]]
         out = len(ends) - 1 - n
-        self.place(0x28, LADDERS[out] * 16 + 8)
-        self.press("up", hold=70, wait=170)
+        self.climb(out)
         self.need(f"{name}: up to {ends[out]:02x}", self.here == (k[0], ends[out] | 0x80))
 
     def visit(self):

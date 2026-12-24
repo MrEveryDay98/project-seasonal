@@ -74,6 +74,9 @@ first line says `ROM OK` or `ROM BAD`, and take a photo: the numbers tell where 
 `ROM BAD` means that the cartridge does not hold the file as it was built, so copy it again.
 START begins again. `seasonal/crash.py` explains the lines.
 
+The one crash seen on a real console so far should not end the game any more: the fault is caught,
+and the game goes on with the next frame. A short buzz for no reason is the sign that it happened.
+
 To find out whether a crash has to do with a cartridge, build with `--one-quest`. That ROM has only
 the first quest, half the size, and it changes banks exactly as *Seasons* does. It keeps saves in
 the same place.

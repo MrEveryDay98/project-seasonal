@@ -7,7 +7,17 @@ who was there. A photo of it is enough to look for the fault. Then it adds up th
 which takes some 20 seconds, and the title says if the cartridge still has it as it was built.
 START begins again.
 
-    S  stack pointer, bank, bank of work memory | room group, room, frames, second quest
+One kind of crash does not come that far. Photos of two showed the same fault: the game calls
+code in another bank, and when it goes back it takes the wrong word from the stack for the
+number of its own bank, one before or one after. Nothing in the game does that, no interrupt
+at any moment, no wrong bank; what does it on the console is not known. But the wrong word can
+be told from the right one: `guard`. Then, and whenever the game gets into blank ROM, what is
+left of the frame is skipped and the game goes on with the next. The buzz of a mistake is the
+only sign. If it happens twice within a second, something is really broken; and with the screen
+off a new place is half loaded: the report.
+
+    S  stack pointer, bank, bank of work memory | room group, room, frames, second quest,
+       how often the game went on after a fault
     B  the bank that was really there: its number (see `number`) and its byte at $4049;
        then bc, de and hl
     .  the stack, from 16 bytes below its pointer to 32 above
@@ -21,11 +31,18 @@ BANK, CODE = 0x5D, 0x7200                     # shared with the settings; after 
 ADDER = 0xC300                                # where that runs; the report is drawn by then
 KEEP = 0xC098                                 # eight bytes that nobody uses: see quests.py
 REGISTERS = 0xC090 - 6                        # and these, below the routine of quests.py
-SEEN = 0xC094                                 # what the bank held; over that routine, which is done
+SEEN = KEEP + 3                               # what the bank held, two bytes
+SAVED, SINCE = KEEP + 5, KEEP + 6             # how often the game went on; when it did last
 NUMBER, SAMPLE = 0x7FFD, 0x4049
 MARGIN = 0x200                                # zeros that may still be data
 DOOR = 0x18E0                                 # free in bank 0, before quests.one_way
 START = 0x0150
+CALL = 0x008A                                 # interBankCall
+WRONG = 0x00E7                                # a byte $FF near it, behind a table: a call of $38
+BACK, SET = 0x00E2, 0x3FCE                    # and its end, in free places of bank 0:
+ZERO, ZERO_2 = 0x18F9, 0x191A                 # behind DOOR, and behind the code of quests.one_way
+LOOP, LOOP_STACK = 0x326B, 0xC21E             # where a frame of the game returns to, and where that stands
+TIME, BUZZ = 0xC622, 0x5A                     # wPlaytimeCounter
 FONT = {
     "0": "0E11131519110E", "1": "040C040404040E", "2": "0E11010204081F", "3": "1F02040201110E",
     "4": "02060A121F0202", "5": "1F101E0101110E", "6": "0608101E11110E", "7": "1F010204080808",
@@ -56,6 +73,67 @@ def install(gb, banks):
     push de
     push bc
     ld sp,$C0B0
+
+    ld hl,{LOOP_STACK}      ; is this a frame of the game itself?
+    ld a,(hl+)
+    cp {LOOP & 255}
+    jr nz,report
+    ld a,(hl)
+    cp {LOOP >> 8}
+    jr nz,report
+    ldh a,($B5)             ; and not an interrupt
+    and $81
+    jr nz,report
+    ldh a,($40)             ; nor is a place being loaded, with the screen off
+    rlca
+    jr nc,report
+    ld a,({KEEP})           ; on its own stack: $C190-$C222
+    add $70
+    ld b,a
+    ld a,({KEEP + 1})
+    adc 0
+    cp $C2
+    jr nz,report
+    ld a,b
+    cp $94
+    jr nc,report
+    ld a,({SAVED})          ; and not just now?
+    or a
+    jr z,go_on
+    ld hl,{SINCE}
+    ld a,({TIME})
+    sub (hl)
+    inc hl
+    ld b,a
+    ld a,({TIME + 1})
+    sbc (hl)
+    jr nz,go_on
+    ld a,b
+    cp 60
+    jr c,report
+go_on:
+    ld hl,{SAVED}
+    inc (hl)
+    jr nz,few
+    dec (hl)
+few:
+    inc hl
+    ld a,({TIME})
+    ld (hl+),a
+    ld a,({TIME + 1})
+    ld (hl),a
+    ld sp,{LOOP_STACK}      ; the sounds to play stand just below $C0B0
+    ld a,{BUZZ}
+    call $0C74              ; playSound
+    xor a
+    ldh ($4F),a
+    inc a
+    ldh ($70),a
+    ldh ($97),a
+    db $FB                  ; ei, but not before the jump is done
+    jp {SET}                ; set the bank to a and return
+
+report:
     xor a
     ldh ($FF),a
     ldh a,($70)
@@ -158,6 +236,8 @@ name:
     ld de,$CC00
     call one
     ld de,$C613
+    call one
+    ld de,{SAVED}
     call one
 
     ld de,{SEEN}
@@ -401,12 +481,55 @@ font:
     db $F3                  ; di
     cp $11
     jp nz,{DOOR}
-    ld a,1
-    bit 0,b                 ; a Game Boy Advance?
-    jr z,known
-    ld a,$FF
-known:""", START)
-    gb.write(0, START, begin.ljust(15, b"\0"), expect=bytes.fromhex("00F3FE113E0020073CCB4028023EFF"))
+    xor a                   ; a console starts with anything in its memory
+    ld ({SAVED}),a
+    ld a,b                  ; a Game Boy Advance? $FF, or else 1
+    rrca
+    db $9F                  ; sbc a
+    or 1""", START)
+    assert len(begin) == 15
+    gb.write(0, START, begin, expect=bytes.fromhex("00F3FE113E0020073CCB4028023EFF"))
+
+
+def guard(gb):
+    """interBankCall again, with a test of the word that holds the bank it goes back to. The
+    flags in it are always clear, or only zero for bank 0. A wrong word is where some code
+    returns to, and its low byte stands where the flags should. Besides, bank 0 is never the
+    bank of code at $4000 and above. Seasons kept the flags of the caller; nothing needs them
+    after a call. It takes several small gaps of bank 0. To be called before `one_way`."""
+    ends = {CALL: f"""
+    ldh a,($97)
+    or a                    ; clear the flags
+    push af
+    ld a,e
+    ldh ($97),a
+    ld ($2222),a
+    call {CALL + 22}
+    push hl
+    db $F8,2                ; ld hl,sp+2: the flags
+    ld a,(hl)
+    add a
+    jr nz,{WRONG}
+    jr {BACK}""", BACK: f"""
+    pop hl
+    pop af
+    jp {SET - 3}""", SET - 3: f"""
+    jp z,{ZERO}
+    ldh ($97),a
+    ld ($2222),a
+    ret""", ZERO: f"""
+    push hl
+    db $F8,3                ; ld hl,sp+3: the high byte of where it returns to
+    bit 6,(hl)
+    jr {ZERO_2}""", ZERO_2: f"""
+    pop hl
+    jp z,{SET}
+    db $FF"""}
+    for at, code in ends.items():
+        code, _ = assemble(code, at)
+        old = bytes.fromhex("FA97FFF57BEA97FFEA2222CDA000F1EA97FFEA2222C9") if at == CALL else bytes(len(code))
+        gb.write(0, at, code, expect=old)
+    gb.write(0, WRONG, b"\xFF", expect=b"\xFF")
 
 
 def number(gb):

@@ -162,7 +162,7 @@ def _tileset(gb, ts):
             palette,
             MAPPING_INDEX + r,
             GROUP,                # layout group
-            0x00,                 # animation
+            0x02,                 # animation: lakes and waterfalls
         ]))
 
 

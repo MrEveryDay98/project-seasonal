@@ -63,7 +63,12 @@ code. Only the tables at the top of the file know about particular levels.
   comes back, the item lies in its usual place.
 - **Dark rooms** have Seasons' unlit torches in the corners. As on the NES, one flame of
   the candle lights the room, wherever it burns. Ganon's room lights up by itself.
-- **Keys** are one shared count, `wDungeonSmallKeys[0]`, as on the NES.
+- **Keys** are one shared count, `wDungeonSmallKeys[0]`, as on the NES. Seasons draws one
+  digit; from ten on ours takes the place of the "x" too.
+- **Rings of blocks** around stairs: in some rooms of Levels 1, 5, 7, 8 and 9 the block that
+  opens the ring is fast until the monsters are dead. As on the NES, with one difference:
+  there shots fly over blocks, so Link can fight from inside. Here they stop at them, so
+  for whoever comes up the stairs the block is loose at once.
 - **Death** and a saved game start again at the entrance of the level, as on the NES. On the
   overworld and in its caves both lead back to the first screen (`_new_game` in
   `seasonal/build.py`), whatever place the file has: that is decided when it is loaded.
@@ -133,7 +138,8 @@ behaviour, health and drops, placed on a random open square.
 ### In the levels (`seasonal/foes.py`)
 
 `DUNGEON_KINDS` maps NES monster numbers to enemies; `objects()` makes a room's object
-list. Ordinary monsters are Seasons' own, with its health and drops. Exceptions: the
+list. Ordinary monsters are Seasons' own, with its health and its drops except seeds, which
+nothing here uses (3F:4807). Exceptions: the
 Goriya uses the art of the boss one, and Pols Voice can be cut (two cuts of the first
 sword) and dies from one arrow, as on the NES.
 
@@ -242,6 +248,8 @@ with the real weapons and checks what is left.
   are solid squares the NES does not have, so they only stand where all eight squares
   around them are open and can never block a route. The NES look has none: its ground
   is the NES's, and a second table of collisions (`Tileset.open_collision`) opens the squares.
+- The waterfall (screens `0A` and `1A`) is Seasons', with foam at its foot. It moves because the
+  tilesets use Seasons' animation of lakes and waterfalls, not the one of rivers.
 - Water is a wall. Link has no flippers; the raft and ladder open the way in memory.
 - Two caves of the NES open inside a cliff and a wood after a rock is pushed (screens 1D
   and 49). Ours open on the nearest ground beside them (`Tileset.reveal`). Marked rocks
@@ -387,14 +395,16 @@ save and go on, save and quit, no save, dying, copy, erase, one or both copies s
 
 - The NES title laid out again for 20x18 tiles: cliffs at the sides, a waterfall, a frame of
   vines, the name on a Triforce, the sword, the same words. The name (without "Oracle of
-  Seasons"), the cliffs and the water are Seasons' tiles; vines, sword, foam, waves and
-  letters are the NES's. The NES name is 18 tiles wide, so with it neither the frame nor
+  Seasons"), the cliffs and the water are Seasons' tiles; vines, sword and letters
+  are the NES's. The NES name is 18 tiles wide, so with it neither the frame nor
   the cliffs would fit.
 - `compose()` draws the picture dot by dot, `pack()` makes tiles and palettes of it and
   fails if a square has more than four colours. Everything goes to bank $5B.
-- The water's tile is redrawn one line lower every other frame. The foam and four waves
-  that grow on their way down are sprites, with the NES's shapes. The Triforce's colour
-  runs through eight steps.
+- The water is the waterfall of Seasons' own maps: four tiles (falling, foam at the foot, and
+  the two halves of the edge) with a new picture every eight frames, read from where Seasons
+  keeps its moving tiles. In the NES look it is the NES's: one tile redrawn a line lower
+  every other frame, with foam and four waves that grow on their way down as sprites. The
+  Triforce's colour runs through eight steps.
 - Hooks in bank 3: the picture (4DBD), the sprites of every frame (4D8E), and the end of the
   intro (5241), which used to scroll up a tree to Seasons' name.
 

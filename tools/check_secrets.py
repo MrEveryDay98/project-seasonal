@@ -585,9 +585,34 @@ def locks(roms):
     return g
 
 
+def drops(roms):
+    """What monsters leave behind: hearts, Rupees, bombs and fairies, but never a seed."""
+    g = Player(roms)
+    m = g.gb.memory
+    g.give(0x00, 0x06, 0x0A)
+    m[TREASURES + items.EMBERS // 8] |= 1 << items.EMBERS % 8      # comes with the candle
+    m[HEALTH + 1] = 14 * 4
+    kinds, before, fallen = set(), set(), 0
+    for i in range(128):
+        g.warp(0x40 + i % 64)
+        for _ in range(12):
+            m[INVINCIBLE] = 127
+            for a in range(0xD080, 0xE080, 0x100):
+                if m[a] and m[a + 0x24] & 0x80 and m[a + 0x29]:
+                    m[a + 0x29] = 0
+                    fallen += 1
+            g.gb.tick(6, False)
+            now = {(a, m[a + 2]) for a in range(0xD0C0, 0xE0C0, 0x100) if m[a] and m[a + 1] == 1}
+            kinds |= {kind for _, kind in now - before}
+            before = now
+    g.check(f"{fallen} monsters leave no seeds, only {sorted(kinds)}",
+            fallen > 400 and len(kinds) > 2 and not kinds & set(range(5, 10)))
+    return g
+
+
 PARTS = 8
 JOBS = [(saving,), (wind,), (bait,)] + [(opening, i, PARTS) for i in range(PARTS)] + [
-    (idle,), (lying,), (sailing,), (mazes,), (using,), (locks,)]
+    (idle,), (lying,), (sailing,), (mazes,), (using,), (locks,), (drops,)]
 
 
 def work(job):

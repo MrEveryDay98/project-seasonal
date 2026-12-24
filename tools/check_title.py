@@ -52,7 +52,10 @@ for _ in range(64):
 if len(sys.argv) > 2:
     frames[-1].save(sys.argv[2])
 falls = [f.crop(FALLS).tobytes() for f in frames]
-check("the water moves in every frame", all(a != b for a, b in zip(falls, falls[1:])))
+turns, most = sum(a != b for a, b in zip(falls, falls[1:])), len(falls) - 1
+# Seasons' waterfall has a new picture every eight frames, the NES's rolls all the time
+check(f"the water falls ({turns} of {most} frames)", turns == most if gb.memory[LOOK] else turns in (7, 8))
+check("in more than two pictures", len(set(falls)) > 3)
 check("the Triforce glows", len({f.getpixel(TRIFORCE) for f in frames}) > 3)
 still = {f.crop((0, 80, 160, 104)).tobytes() for f in frames}
 check("the words stand still", len(still) == 1)

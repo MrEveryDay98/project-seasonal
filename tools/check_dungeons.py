@@ -13,10 +13,13 @@ import os
 import sys
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
+from check_caves import check_way_back  # noqa: E402
 from playtest import COLLISION, Game, HEALTH, ITEM_B, QUEST, TEXT_ACTIVE  # noqa: E402
+from seasonal.caves import entrances  # noqa: E402
 from seasonal.dungeons import (BLOCK_DOOR, BLOCK_STAIRS, BOSSES, CELLAR_ITEM_AT, DOOR_AT, FALSE_WALL, GANON,  # noqa: E402
                                KEY, LADDERS, LIFE_OR_MONEY, MOAT, NOTHING, SIDES, STEP, TRIFORCE, Levels, fit,
-                               person)
+                               RING_BLOCK, RING_LAYOUT, person)
+from seasonal.foes import DUNGEON_KINDS  # noqa: E402
 from seasonal.items import BAIT, ITEMS, LADDER, MAGIC_KEY  # noqa: E402
 from seasonal.nesrom import NesRom  # noqa: E402
 from seasonal.tileset import DOORS  # noqa: E402
@@ -24,7 +27,7 @@ from seasonal.world import World  # noqa: E402
 
 BUTTON = dict(N="up", E="right", S="down", W="left")
 NEAR = dict(N=(0x1C, 0x78), E=(0x58, 0xD8), S=(0x90, 0x78), W=(0x58, 0x18))
-ENEMIES, BOOMERANG = 0xCC30, 0x21
+ENEMIES, BOOMERANG, BOMBS = 0xCC30, 0x21, 0x03
 INVINCIBLE, KNOCKED = 0xD02B, 0xD02D     # how long yet
 SOLID = {0xB0, 0x94, 0xB4, 0xF4}           # first tile of blocks, statues and water
 FRAME = 0xCC00                            # counts the frames of the game
@@ -260,7 +263,8 @@ def check_ditch(g, key, name):
 def check_door(g, level):
     """In from the overworld and out again. A hidden way in is opened by hand."""
     m = g.gb.memory
-    screen, (x, y), _ = g.levels.doors[level]
+    screen, (x, y), out = g.levels.doors[level]
+    kind = entrances(g.levels.world)[screen][1]
     group, start = g.levels.start[level]
     g.warp(screen)
     g.clear(5)
@@ -277,8 +281,25 @@ def check_door(g, level):
     g.close_text()
     g.check(f"Level {level}: death returns here", tuple(m[0xC62B:0xC62D]) == (group, start))
     g.place(0x90, 0x78)
-    g.press("down", hold=60, wait=150)
+    g.press("down", hold=60, wait=0)
+    for _ in range(2):                     # or a monster may bump into him
+        m[INVINCIBLE] = 127
+        g.gb.tick(75, True)
     g.check(f"Level {level}: the way out", g.state[:2] == (4, screen))
+    g.clear(5)
+    landed = g.state[3] >> 4, g.state[2] >> 4
+    g.check(f"Level {level}: and to the right spot", landed == out)
+    check_way_back(g, (x, y), landed, f"Level {level}", g.check)
+    if kind == "burnable tree" and (x, y) == out:      # on the hole itself: he can step off either way
+        for button in "left", "right":
+            g.enter(group, start)
+            g.close_text()
+            g.clear(5)
+            g.place(0x90, 0x78)
+            g.press("down", hold=60, wait=150)
+            m[0xCF00 + y * 16 + x], m[COLLISION + y * 16 + x] = DOORS[0], 0
+            g.press(button, hold=24, wait=60)
+            g.check(f"Level {level}: out and to the {button}", g.state[0] == 4 and g.state[3] >> 4 != x)
 
 
 def push_way(levels, key):
@@ -306,6 +327,14 @@ def check_block(g, key, name):
     if not (way := push_way(levels, key)):
         g.check(f"{name}: the block has nowhere to go", False)
         return
+    counted = [n for n in room["monsters"] if n in DUNGEON_KINDS and DUNGEON_KINDS[n].counts]
+    if room["layout"] == RING_LAYOUT and counted:
+        g.enter(*key)
+        g.close_text()
+        m[INVINCIBLE] = 127
+        push(g, key, way)
+        x, y = levels.places[key]["block"]
+        g.check(f"{name}: the block is fast while there are monsters", m[0xCF00 + y * 16 + x] != 0xA0)
     for _ in range(3):                 # a shot still in the air may push Link off his way
         g.enter(*key)
         g.close_text()
@@ -349,7 +378,24 @@ def check_cellar(g, key):
             g.check(f"{name}: item {cellar['item']:02x}", g.flags() & 0x20)
         out = len(ends) - 1 - i
         up = g.climb(out)
-        g.check(f"{name}: up the ladder to {ends[out]:02x}", up == g.state[:2] == (key[0], ends[out] | 0x80))
+        there = key[0], ends[out] | 0x80
+        g.check(f"{name}: up the ladder to {ends[out]:02x}", up == g.state[:2] == there)
+        if levels.places[there].get("block") == RING_BLOCK and levels.rooms[there]["layout"] == RING_LAYOUT:
+            for _ in range(3):             # a monster may push him back down
+                g.enter(*there)
+                g.close_text()
+                g.clear(20)
+                g.place(0x58, 0x78)
+                g.gb.tick(170, True)
+                g.place(0x28, LADDERS[out] * 16 + 8)
+                g.press("up", hold=70, wait=100)
+                g.gb.memory[INVINCIBLE] = 127
+                x, y = RING_BLOCK
+                g.place(y * 16 + 8, x * 16 + 24)
+                g.press("left", hold=60, wait=60)
+                if free := g.gb.memory[0xCF00 + y * 16 + x] == 0xA0:
+                    break
+            g.check(f"{name}: up there Link can push his way out", free)
 
 
 def check_rooms(args):
@@ -447,9 +493,17 @@ def check_specials(args):
         if level not in (1, 2, 5, 7):
             continue
         m[RUPEES], m[RUPEES + 1], bombs = 0x50, 1, m[MAX_BOMBS]
+        m[ITEM_B] = BOMBS
+        give(BOMBS)
         talk(level, room)
         g.check(f"Level {level}: room for four more bombs", m[MAX_BOMBS] - bombs in (4, 10))        # decimal
         g.check(f"Level {level}: for 100 Rupees", (m[RUPEES + 1], m[RUPEES]) == (0, 0x50))
+        def bar():
+            return g.gb.screen.image.convert("RGB").crop((0, 0, 160, 16)).tobytes()
+        shown = bar()
+        for _ in range(2):
+            g.press("start", wait=90)
+        g.check(f"Level {level}: they are shown at once", shown == bar())
 
     for level, room, r in people(LIFE_OR_MONEY):
         shut = [s for s in SIDES if r["doors"][s] == "shutter"]

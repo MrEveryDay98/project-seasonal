@@ -699,6 +699,9 @@ clink:
 def _using(gb):
     def word(a):
         return a.to_bytes(2, "little")
+    # Enemies and bushes drop seeds once Link has some. The candle passes for ember seeds, but
+    # its flames cost nothing: no kind of seed is ever dropped (where a kind is looked up, mask).
+    gb.write(0x3F, 0x4807, bytes([0x96, 0] * 5), expect=bytes.fromhex("96019602960496089610"))
     code, at = assemble(PARENT_CODE, PARENTS)
     gb.write_free(6, PARENTS, code)
     table = 0x49A7

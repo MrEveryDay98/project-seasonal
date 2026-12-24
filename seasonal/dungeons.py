@@ -416,8 +416,28 @@ def _shared_keys(gb):
     """One count of small keys for all levels, as on the NES: always the first of the
     game's counts, wDungeonSmallKeys[0], whether Link is in a level or in a shop."""
     index, first = bytes.fromhex("FA55CC"), bytes.fromhex("AF0000")       # ld a,(wDungeonIndex)
+    # At the top of the screen there is room for "x9". From ten on it is just the number.
+    shown = """
+        inc l
+        ld a,($C66E)
+        ld bc,$1B10             ; the "x", and the first digit
+        cp 10
+        jr c,one
+        ld b,c
+    tens:
+        inc b
+        sub 10
+        cp 10
+        jr nc,tens
+    one:
+        ld (hl),b
+        inc l
+        add a,c
+        ld (hl),a"""
+    old = "2C 36 1B FA EA CB CB 67 28 0E 2C FA 55 CC 01 6E C6 CD 6D 00 0A C6 10 77"
+    code, _ = assemble(shown, 0x5220)
+    gb.write(2, 0x5220, code.ljust(24, b"\0"), expect=bytes.fromhex(old))
     for bank, addr, old, new in (
-            (2, 0x522B, index, first),                  # shown at the top of the screen
             (2, 0x6443, index, first),                  # shown on the map screen
             (6, 0x4351, b"\xC6\x6E", b"\x3E\x6E"),      # used on a door
             (0x3F, 0x45A0, b"\x83", b"\x7B")):          # found or bought
@@ -598,7 +618,9 @@ def _room_objects(levels, key, keeper):
     trigger = room["trigger"]
     if key in levels.start.values():
         out += interaction(DUNGEON_STUFF, 0, 0x88, 0x78)
-    if "block" in at:                         # held fast until the room is clear
+    if room["layout"] == RING_LAYOUT and at.get("block") == RING_BLOCK:
+        out += interaction(KEEPER, RING, 0, 0)
+    elif "block" in at:                       # held fast until the room is clear
         x, y = at["block"]
         out += interaction(PUSH_TRIGGER, 1, y * 16 + 8, x * 16 + 8)
     out += _monsters(room)
@@ -689,6 +711,8 @@ OLD_MAN, MOBLIN = (0x99, 0), (0x96, 0)
 PERSON_AT = 0x48, 0x78
 CARRIED = 0x20                                   # with an item's number: the first monster has it
 WHEN_CLEAR, PERSON, EXIT, DARK, UNCOVER = 0x40, 0x80, 0x7F, 0x7E, 0x7C      # subids; the rest are items
+RING = 0x7D
+RING_LAYOUT, RING_BLOCK = 0x1A, (5, 5)           # blocks all around the stairs, one of them loose
 FIFTY, HUNDRED = 0x0B, 0x0C                      # the game's numbers for that many Rupees
 
 CODE = f"""
@@ -705,6 +729,8 @@ main:                       ; d = this object
     jp z,dark
     cp {UNCOVER}
     jp z,uncover
+    cp {RING}
+    jp z,ring
     cp {ending.POWER}
     jr c,item
     ld hl,$4000             ; one of those in ending.py
@@ -880,6 +906,40 @@ uncover:                    ; stairs under a pushed block, see room_layout
     ld a,$4D
     call $0C74
     call $24AD              ; objectCreatePuff
+    jp $3AD9
+
+ring:                       ; the loose block of a ring is held fast until the room is clear,
+    ld e,$44                ; but not for Link when he comes up the stairs inside it
+    ld a,(de)
+    or a
+    jr nz,held
+    inc a
+    ld (de),a
+    ld a,($D00B)
+    sub $58
+    jr nc,below
+    cpl
+    inc a
+below:
+    ld b,a
+    ld a,($D00D)
+    sub $78
+    jr nc,beside
+    cpl
+    inc a
+beside:
+    add a,b
+    cp 32
+    jp c,$3AD9
+    ld a,{BLOCK}
+    ld (ring_block),a
+    ret
+held:
+    ld a,($CC30)            ; wNumEnemies
+    or a
+    ret nz
+    ld a,{PUSH_BLOCK}
+    ld (ring_block),a
     jp $3AD9
 
 dark:                       ; any flame of the candle lights the room
@@ -1116,6 +1176,9 @@ answer:
     daa
     ld (hl-),a
     ld (hl),a
+redraw:
+    ld a,$FF
+    ld ($CBEA),a            ; draw the top of the screen again
 paid:
     ld a,$4C                ; SND_GETITEM
     call $0C74
@@ -1150,19 +1213,16 @@ life:
     jr nc,one_less
     dec l                   ; too few hearts: he keeps them, but only just his life
     ld (hl),1
-    jr lost
+    jr redraw
 one_less:
     sub 4
     ld (hl-),a
     ld a,b
     cp 5
-    jr c,lost
+    jr c,redraw
     sub 4
     ld (hl),a
-lost:
-    ld a,$FF
-    ld ($CBEA),a            ; draw the top of the screen again
-    jr paid
+    jr redraw
 """
 
 
@@ -1209,8 +1269,8 @@ class Keeper:
         treasures = b"".join(bytes(table.get(n, (0, 0))) for n in range(0x20))
         out = b"\0\0" + b"".join(bytes([self.doors[n][0], self.doors[n][2][1] << 4 | self.doors[n][2][0]])
                                  for n in range(1, 10))
-        size = len(assemble(CODE, 0x4000, dict(treasures=0, outside=0, people=0))[0])
-        names = dict(treasures=0x4000 + size)
+        size = len(assemble(CODE, 0x4000, dict(treasures=0, outside=0, people=0, ring_block=0))[0])
+        names = dict(treasures=0x4000 + size, ring_block=0xCF00 | RING_BLOCK[1] << 4 | RING_BLOCK[0])
         names["outside"] = names["treasures"] + len(treasures)
         names["people"] = names["outside"] + len(out)
         code, _ = assemble(CODE, 0x4000, names)

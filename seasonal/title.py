@@ -2,8 +2,8 @@
 
 As on the NES: cliffs at the sides and a waterfall between them, and before the evening sky
 a frame of vines with the name of the game on a Triforce that glows, and a sword. The
-name, the cliffs and the water are Seasons'; the vines, the sword, the foam and the
-words are from the NES game. The picture is put together here from the user's ROMs and
+name, the cliffs and the water are Seasons'; the vines, the sword and the words are from
+the NES game. The picture is put together here from the user's ROMs and
 packed into tiles, so to change its layout change `compose()`.
 """
 from . import finish, options
@@ -23,6 +23,7 @@ VINES = (1, 9, 2), (4, 19, 4), (24, 28, 6)
 STEEL = INK, (15, 25, 28), WHITE
 HILT = INK, (9, 12, 31), (19, 29, 29)
 FOAM = WHITE, (18, 26, 31), (9, 16, 31)
+WATER = (31, 31, 31), (4, 22, 31), (0, 11, 23), SKY      # as in Sunken City, but before the sky
 # What the Triforce goes through while it glows, about once a second
 GLOW = [(31, 20, 3), (31, 24, 9), (31, 28, 16), (31, 24, 9), (31, 20, 3), (28, 16, 1), (25, 13, 0),
         (28, 16, 1)]
@@ -30,7 +31,10 @@ GLOW = [(31, 20, 3), (31, 24, 9), (31, 28, 16), (31, 24, 9), (31, 20, 3), (28, 1
 FRAME = 1, 1, 18, 9                        # left, top, right, bottom: its outer tiles
 LOGO_AT = 24, 18
 SWORD_AT, HILT_AT = (61, 59), 117             # whole tiles apart
-FALLS = 6, 14, 4                           # left, top, width
+FALLS = 6, 13, 4                           # left, top, width
+# How Seasons draws a waterfall, four times over: it falls, foams at the foot, and the left
+# and right half of where it begins.
+FALLING, FALLING_SIZE, BODY, FOOT, LIP = (0x18, 0x6640), 64, 0, 1, (2, 3)
 COPYRIGHT_AT, START_AT = (5, 10), (2, 12)
 # Columns of rock from back to front: left and top. Each is four tiles wide.
 CLIFFS = [(-3, 1), (19, 2), (17, 13), (-2, 13), (14, 14), (12, 15), (0, 14), (2, 13), (10, 13)]
@@ -79,6 +83,13 @@ class NesTitle:
 def _dots(tile):
     return [[(low >> 7 - x & 1) | (high >> 7 - x & 1) << 1 for x in range(8)]
             for low, high in zip(tile[::2], tile[1::2])]
+
+
+def falling(gb):
+    """The pictures of falling water: four times four tiles."""
+    data = gb.read(*FALLING, 4 * FALLING_SIZE)
+    return [[_dots(data[at + 16 * i:at + 16 * i + 16]) for i in range(4)]
+            for at in range(0, len(data), FALLING_SIZE)]
 
 
 def _color(raw):
@@ -166,11 +177,12 @@ def compose(nes, gb):
             for x in range(4):
                 metatile = ((0x55, 0x56) if y < top + 2 else (0x45, 0x46))[x // 2]
                 piece(left + x, y, metatile, (y - top) % 2 * 2 + x % 2)
-    water = _dots(sheet.quad(0xFF, 0)[1])
+    water = falling(gb)
     x0, y0, width = FALLS
     for y in range(y0, H):
         for x in range(x0, x0 + width):
-            p.put(8 * x, 8 * y, water, summer[(sheet.quad(0xFF, 0)[2] & 7) - 2])
+            n = LIP[(x - x0) % 2] if y == y0 else FOOT if y == H - 1 else BODY
+            p.put(8 * x, 8 * y, water[0][n], WATER)
 
     # The frame
     vines = (None, *VINES)
@@ -211,8 +223,9 @@ def _tall(data):
     return _dots(data[:16]) + _dots(data[16:])
 
 
-def pack(picture):
-    """Tiles, the number and attributes of each square, and up to eight palettes."""
+def pack(picture, first=()):
+    """Tiles, the number and attributes of each square, and up to eight palettes. The tiles of
+    the squares in `first` come first, in that order."""
     squares = [[[row[8 * x:8 * x + 8] for row in picture.dots[8 * y:8 * y + 8]] for x in range(W)]
                for y in range(H)]
     sets = set()
@@ -233,14 +246,15 @@ def pack(picture):
         raise ValueError(f"the title needs {len(palettes)} palettes")
     palettes = [sorted(p) for p in palettes]
     tiles, numbers, attrs = {}, [], []
+
+    def number(s):
+        n = next(i for i, p in enumerate(palettes) if {c for row in s for c in row} <= set(p))
+        return tiles.setdefault(_tile([[palettes[n].index(c) for c in row] for row in s]), len(tiles)), n
+    for x, y in first:
+        number(squares[y][x])
     for line in squares:
         for s in line:
-            n = next(i for i, p in enumerate(palettes) if {c for row in s for c in row} <= set(p))
-            data = bytearray()
-            for row in s:
-                d = [palettes[n].index(c) for c in row]
-                data += bytes(sum((c >> plane & 1) << 7 - x for x, c in enumerate(d)) for plane in (0, 1))
-            at = tiles.setdefault(bytes(data), len(tiles))
+            at, n = number(s)
             numbers.append(at & 0xFF ^ 0x80)
             attrs.append(n | (8 if at >> 8 else 0))
     return list(tiles), numbers, attrs, palettes
@@ -264,11 +278,12 @@ def sword(nes):
 
 def install(gb, rom):
     nes = NesTitle(rom)
-    picture, _ = compose(nes, gb)
+    picture, water = compose(nes, gb)
     x, y = SWORD_AT
     still = [(y, at, min(2 * i, 4), 1) for i, at in enumerate(range(x, HILT_AT, 8))]
     still += [(y, HILT_AT + 8 * i, 6 + 2 * i, 2) for i in range(3)]
-    write(gb, nes, BANK, picture, FALLS, still, (FOAM, STEEL, HILT), SKY, GOLD, GLOW, _elsewhere())
+    write(gb, nes, BANK, picture, FALLS, still, (FOAM, STEEL, HILT), SKY, GOLD, GLOW, _elsewhere(),
+          water=water)
     labels = {"load": CODE, "frame": CODE + 3}
 
     def call(address, size, how):
@@ -295,27 +310,34 @@ def _elsewhere():
 
 
 def write(gb, nes, bank, picture, falls, still, looks, sky, gold, glow, before="",
-          art=None, dusk=()):
+          art=None, dusk=(), water=None):
     """A title: its picture, where the water comes down and how wide, sprites that stay
     (y, x, tile, palette), the sprites' colours, and which colour goes through `glow`. `art`
     has the pictures of the sprites that stay. `dusk` is what becomes of the colours when
     nobody comes: pairs of the frames that are left and what each colour then is; with it
-    the picture comes from black and goes to black."""
-    tiles, numbers, attrs, palettes = pack(picture)
+    the picture comes from black and goes to black. `water` is what falling() found; without
+    it the water is one square that rolls down behind the NES's waves."""
+    left, top, _ = falls
+    order = *LIP, BODY, FOOT
+    tiles, numbers, attrs, palettes = pack(
+        picture, ((left, top), (left + 1, top), (left, top + 1), (left, H - 1)) if water else ())
     tip, blade, hilt = sword(nes)
     waves = [b"".join(nes.sprite(n + 8 * shape) for n in (0xB2, 0xB4, 0xB6, 0xB8)) for shape in range(3)]
     crests = [b"".join(nes.sprite(n + 8 * frame) for n in (0xA2, 0xA4, 0xA6, 0xA8)) for frame in range(2)]
     art = art or tip + blade + hilt
-    objects = art + b"".join(waves + crests)
+    objects = art + b"".join([] if water else waves + crests)
     first_wave = len(art) // 16
     first_crest = first_wave + 24
 
-    # The water's square is redrawn in place, each time one line lower
-    pal = attrs[falls[1] * W + falls[0]] & 7
-    lines = [[palettes[pal].index(c) for c in row] for row in
-             [r[8 * falls[0]:8 * falls[0] + 8] for r in picture.dots[8 * falls[1]:8 * falls[1] + 8]]]
-    flow = b"".join(_tile(lines[-step % 8:] + lines[:-step % 8]) for step in range(8))
-    n, a = numbers[falls[1] * W + falls[0]], attrs[falls[1] * W + falls[0]]
+    # The water is redrawn in place: its four squares, or one that is a line lower each time
+    n, a = numbers[top * W + left], attrs[top * W + left]
+    pal = palettes[a & 7]
+    if water:
+        flow = b"".join(_tile([[pal.index(WATER[d]) for d in row] for row in now[i]])
+                        for now in water for i in order)
+    else:
+        lines = [[pal.index(c) for c in r[8 * left:8 * left + 8]] for r in picture.dots[8 * top:8 * top + 8]]
+        flow = b"".join(_tile(lines[-step % 8:] + lines[:-step % 8]) for step in range(8))
     water_at = (0x8000 if n & 0x80 else 0x9000) + 16 * n | a >> 3
 
     still = bytes([len(still)]) + b"".join(bytes([y + 16, x + 8, tile, look]) for y, x, tile, look in still)
@@ -335,10 +357,10 @@ def write(gb, nes, bank, picture, falls, still, looks, sky, gold, glow, before="
         blocks[name], blocks["n_" + name] = at, len(data)
         at += len(data) + 15 & ~15
     ways_in = "jp load_first\n jp frame_first\n" if before else "jp load\n jp frame\n"
-    waves_shown = -(-(8 * H + 16 - (8 * falls[1] + 11)) // 16) if dusk else 4
-    if still[0] + 4 + 4 * waves_shown > 40:
+    waves_shown = -(-(8 * H + 16 - (8 * falls[1] + 11)) // 16)
+    if not water and still[0] + 4 + 4 * waves_shown > 40:
         raise ValueError("the title has more than 40 sprites")
-    code, _ = assemble(ways_in + before + _code(glowing, len(tiles) > 256, [left for left, _ in dusk]), CODE, dict(
+    code, _ = assemble(ways_in + before + _code(glowing, len(tiles) > 256, [left for left, _ in dusk], water), CODE, dict(
         ENGINE, **(FROM_BLACK if dusk else {}), **blocks, water=water_at, falls_x=8 * falls[0] + 8, wave_y=8 * falls[1] + 16 - 5,
         crest_y=8 * falls[1], first_wave=first_wave, first_crest=first_crest,
         flow_page=blocks["flow"] >> 8, glow_page=blocks["glow"] >> 8, glow_low=blocks["glow"] & 0xFF,
@@ -409,7 +431,86 @@ lit:
 """
 
 
-def _code(glowing, second_bank, dusk=()):
+# The foam where the water comes over the edge, and four waves that roll down
+WAVES = """
+    ld hl,$FF00+oam_tail
+    ld l,(hl)
+    ld h,$CB
+
+    ld a,(clock)
+    and 8
+    add a,first_crest
+    ld c,a
+    ld b,crest_y
+    call row
+
+    ld d,4                  ; 16 dots apart
+wave:
+    ld a,d
+    swap a
+    ld b,a
+    ld a,(clock)
+    add a,b
+    and 63
+    cp 160-wave_y           ; below the screen: there is no room for more sprites
+    jr nc,next
+    ld c,first_wave         ; they grow on their way
+    cp 7
+    jr c,grown
+    ld c,first_wave+8
+    cp 16
+    jr c,grown
+    ld c,first_wave+16
+grown:
+    add a,wave_y
+    ld b,a
+    call row
+next:
+    dec d
+    jr nz,wave
+
+    ld a,(clock)
+    rrca
+    jr c,glows
+    and 7
+    swap a                  ; flow is at the start of a page
+    ld bc,own_bank
+"""
+FALLING_CODE = """
+    ld a,(clock)
+    and 7
+    jr nz,glows
+    ld a,(clock)
+    and 24
+    add a,a
+    add a,a
+    add a,a                 ; flow is at the start of a page
+    ld bc,$0300+own_bank    ; four tiles
+"""
+ROW = """
+row:                        ; four sprites side by side: b = y, c = first tile
+    ld e,falls_x
+each:
+    ld (hl),b
+    inc l
+    ld (hl),e
+    inc l
+    ld (hl),c
+    inc l
+    ld (hl),0
+    inc l
+    inc c
+    inc c
+    ld a,e
+    add a,8
+    ld e,a
+    cp falls_x+32
+    jr nz,each
+    ret
+"""
+
+
+def _code(glowing, second_bank, dusk, water):
     copies = [("objects", 0x8000, 0), ("tiles0", 0x8800, 0), ("map0", 0x9800, 0), ("map1", 0x9800, 1)]
     if second_bank:                         # to copy nothing would copy 64 KiB
         copies.append(("tiles1", 0x8800, 1))
@@ -440,53 +541,10 @@ frame:
     call clear_oam
     ld hl,still
     call sprites
-    ld hl,$FF00+oam_tail
-    ld l,(hl)
-    ld h,$CB
-
-    ld a,(clock)            ; the foam where the water comes over the edge
-    and 8
-    add a,first_crest
-    ld c,a
-    ld b,crest_y
-    call row
-
-    ld d,4                  ; four waves roll down, 16 dots apart
-wave:
-    ld a,d
-    swap a
-    ld b,a
-    ld a,(clock)
-    add a,b
-    and 63
-""" + ("""
-    cp 160-wave_y           ; below the screen: there is no room for more sprites
-    jr nc,next
-""" if dusk else "") + """
-    ld c,first_wave         ; they grow on their way
-    cp 7
-    jr c,grown
-    ld c,first_wave+8
-    cp 16
-    jr c,grown
-    ld c,first_wave+16
-grown:
-    add a,wave_y
-    ld b,a
-    call row
-next:
-    dec d
-    jr nz,wave
-
-    ld a,(clock)
-    rrca
-    jr c,glows
-    and 7
-    swap a                  ; flow is at the start of a page
+""" + (FALLING_CODE if water else WAVES) + """
     ld l,a
     ld h,flow_page
     ld de,water
-    ld bc,own_bank
     call dma
 
 glows:
@@ -525,24 +583,4 @@ glows:
     ld (dirty+1),a
 """ if dusk else "") + """
     ret
-
-row:                        ; four sprites side by side: b = y, c = first tile
-    ld e,falls_x
-each:
-    ld (hl),b
-    inc l
-    ld (hl),e
-    inc l
-    ld (hl),c
-    inc l
-    ld (hl),0
-    inc l
-    inc c
-    inc c
-    ld a,e
-    add a,8
-    ld e,a
-    cp falls_x+32
-    jr nz,each
-    ret
-"""
+""" + ("" if water else ROW)

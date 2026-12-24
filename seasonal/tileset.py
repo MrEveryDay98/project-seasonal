@@ -562,7 +562,7 @@ class Tileset:
                        for i in range(-2, 3) for j in range(-2, 3))
             return False, False, self.whole("main", 0xFA if deep else 0xFD)
         if s in FALLS:
-            return s == FALLS_FOOT, False, self.whole("main", 0xFF)
+            return s == FALLS_FOOT, False, self.whole("main", 0xFE if s == FALLS_FOOT else 0xFF)
         if s in GROUNDS:
             return True, self.ground[at] != "paving", self._ground(x, y)
         if s == SAND:

@@ -127,7 +127,27 @@ steps: db {",".join(str(v) for s in steps() for v in s)}""", 0x5856)
     ld b,$10
     jp $044B""", 0x56A1)
     _over(gb, 0x56A1, 0x5704, chosen)
-    cursor, _ = assemble(f"{far('cursor')}\n jp $008A", 0x5940)
+    cursor, at = assemble(f"""
+    {far('cursor')}
+    jp $008A
+keys:                       ; the count of small keys on a level's map: a = how many
+    ld hl,$D226
+    ld bc,$9A90             ; the "x", and the first digit
+    cp 10
+    jr c,one
+    ld b,c                  ; two digits take the place of the "x"
+tens:
+    inc b
+    sub 10
+    cp 10
+    jr nc,tens
+one:
+    add a,c
+    ld (hl-),a
+    ld (hl),b
+    ret""", 0x5940)
+    gb.write(2, 0x5FD9, (b"\xC3" + at["keys"].to_bytes(2, "little")).ljust(10, b"\0"),
+             expect=bytes.fromhex("2126D2C690323E9A77C9"))
     _over(gb, 0x5940, 0x59EF, cursor)
     empty, _ = assemble("call $5BC6\n jp $5B2B", 0x55A3)
     gb.write(2, 0x55A3, empty.ljust(8, b"\0"), expect=b"\x3E\x0A\xCD\x02\x06\xC3\x2B\x5B")

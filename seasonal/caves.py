@@ -71,6 +71,11 @@ def layout(stairs=()):
     return bytes(out)
 
 
+# Here the way in is a hole in a path one square wide, and on the NES Link comes out left of
+# it, so he cannot go back to the right. Here he comes out on it and can walk either way.
+NARROW = 0x62, 0x6D
+
+
 def entrances(world):
     """Overworld room -> (cave number, kind, square, exit) for every cave and level of
     the first quest. `kind` is "open" for a mouth in plain view, else what hides it;
@@ -82,6 +87,8 @@ def entrances(world):
         e = world.entrance(r)
         if e:
             kind, square, exit = e
+            if r in NARROW:
+                exit = square
             out[r] = (world.overworld_room(r)["cave"], kind,
                       *((x - DROP - 1, y) for x, y in (square, exit)))
     return out
@@ -685,7 +692,8 @@ class Cast:
             "talk:", 0x9E, 0x98, n, "goto talk"])]
         return *out, *(self._shop(*w, [*letter, 0x00, "open:"]) for w in wares)
 
-    CLOSE = [0x92, 0xEA, 0xCC, 0x40, 0xF0, "goto done"]       # the wares all vanish
+    # The wares all vanish, this one too, so its script ends here: let Link go first.
+    CLOSE = [0xBE, 0x92, 0xEA, 0xCC, 0x40, 0xF0, "goto done"]
 
     def _advice(self, slot, price, reply):
         return self.priced(slot, price, RUPEE_PICTURES[price], b"My advice", [

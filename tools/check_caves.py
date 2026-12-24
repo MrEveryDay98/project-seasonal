@@ -25,6 +25,7 @@ MENU_PAGE, MENU_CURSOR = 0xCBCF, 0xCBD1
 SHIELD_LEVEL = 0xC6A9
 RUPEES, TREASURES, FLAGS = 0xC6A5, 0xC692, 0xCA00
 SMALL_KEYS = 0xC66E                     # one count for all levels
+KEYS_SHOWN, KEYS_ON_MAP = 0x9FCB, 0x9A25     # its two places on the screen
 
 
 class Caves(Game):
@@ -124,6 +125,15 @@ class Caves(Game):
         self.gb.tick(60, True)
         return before - self.rupees
 
+    def can_walk(self):
+        """Nothing holds Link any more."""
+        for button in "left", "right":
+            before = self.state
+            self.press(button, hold=20, wait=4)
+            if self.state == before:
+                return False
+        return True
+
     def touch(self, x):
         self.place(0x90, x)
         self.press("up", hold=20, wait=50)
@@ -144,6 +154,27 @@ class Caves(Game):
             self.gb.memory[INVINCIBLE] = 60         # whoever is about must not shove him
             self.peace()
             self.gb.tick(10, True)
+
+
+def check_way_back(g, mouth, out, name, check):
+    """Whoever comes out can get to every side of a hole in the ground: it is never between
+    him and where he came from."""
+    m = g.gb.memory
+    if mouth == out:
+        return
+
+    def free(x, y):
+        return 0 <= x < 15 and 0 <= y < 11 and m[COLLISION + y * 16 + x] == 0
+    seen, todo = set(), [out]
+    while todo:
+        x, y = at = todo.pop()
+        if at not in seen and at != mouth:
+            seen.add(at)
+            todo += [n for n in ((x, y - 1), (x, y + 1), (x - 1, y), (x + 1, y)) if free(*n)]
+    x, y = mouth
+    beside = {n for n in ((x, y - 1), (x, y + 1), (x - 1, y), (x + 1, y)) if free(*n)}
+    if beside - seen:
+        check(f"{name}: the way out leads back to all sides", False)
 
 
 def doors(g, world, check):
@@ -172,6 +203,7 @@ def doors(g, world, check):
         spoke = g.read()
         g.walk_out()
         back = g.state == (4, r, ey * 16 + 8, ex * 16 + 8)
+        check_way_back(g, (x, y), (ex, ey), f"room {r:02x}", check)
         check(f"room {r:02x}, cave {cave:02x}, {kind}: in {inside}, spoke {spoke}, back {back} "
               f"{g.state[1:]}",
               inside and spoke and back)
@@ -275,6 +307,7 @@ def wares(g, world, check):
             g.rupees = 100
             check(f"advice for {price}", g.ask((left, middle, right)[slot]) == price
                   and len(g.people()) == 1)
+            check("and Link can go on", g.can_walk())
     seen = set()
     for n in range(8):
         g.warp_in(where[0x16][n % len(where[0x16])])
@@ -283,6 +316,8 @@ def wares(g, world, check):
         seen.add(-g.ask((left, middle, right)[n % 3]))
         if len(g.people()) != 1:
             check("one pick a visit", False)
+        if not g.can_walk():
+            check("Link can go on after the game", False)
     check(f"money game results {sorted(seen)}", len(seen) > 1 and seen <= {-10, -40, 20, 50})
 
 
@@ -305,6 +340,17 @@ def keys(g, world, check):
     check("and is gone from the next saved game", g.gb.memory[SMALL_KEYS] == 1)
     g.first_door()
     check("where the door is still open", g.push_door() and g.gb.memory[SMALL_KEYS] == 1)
+    for has, shown in (8, (0x1B, 0x19)), (9, (0x11, 0x10)), (26, (0x12, 0x17)):     # x9, 10, 27
+        g.warp_in(shop)
+        g.gb.memory[SMALL_KEYS], g.rupees = has, 200
+        g.ask(0x58)
+        g.first_door()
+        there = tuple(g.gb.memory[0, KEYS_SHOWN + i] for i in range(2))
+        g.press("select", wait=90)
+        chart = tuple(g.gb.memory[0, KEYS_ON_MAP + i] - 0x80 for i in range(2))
+        g.press("select", wait=60)
+        check(f"{has + 1} keys are shown as such", g.gb.memory[SMALL_KEYS] == has + 1 and there == shown
+              and chart in (shown, (0x1A, shown[1])))
 
 
 def main():

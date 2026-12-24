@@ -12,7 +12,7 @@ import gb_apu
 import nes_apu
 from playtest import QUEST
 from soundlab import STOP_SOUNDS, Lab, options
-from seasonal import music, nesmusic, nessound, quests, soundcode
+from seasonal import crash, music, nesmusic, nessound, quests, soundcode
 from seasonal.nesrom import NesRom
 
 HZ = 1789773
@@ -193,8 +193,9 @@ def others(lab):
 def main():
     nes, rom = NesRom.load(sys.argv[1]), sys.argv[2]
     lab = Lab(rom, music=music.NES, sound=1)
+    sound = crash.NUMBER - 0x4000           # each bank has its own number there
     second = [n for n in (soundcode.ENGINE, *range(0x3A, 0x3F), soundcode.BANK, *music.BANKS)
-              if lab.rom[n * BANK:][:BANK] != lab.rom[(n + quests.SECOND) * BANK:][:BANK]]
+              if lab.rom[n * BANK:][:sound] != lab.rom[(n + quests.SECOND) * BANK:][:sound]]
     if len(lab.rom) > quests.SECOND * BANK:   # not a ROM of one quest
         check(f"the second quest has the same sound; other banks: {second}", not second)
     heard(lab)

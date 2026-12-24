@@ -20,8 +20,8 @@ from .asm import assemble
 BANK, CODE = 0x5D, 0x7200                     # shared with the settings; after them
 ADDER = 0xC300                                # where that runs; the report is drawn by then
 KEEP = 0xC098                                 # eight bytes that nobody uses: see quests.py
-REGISTERS = 0xC090 - 6                        # and these, below the jump of quests.py
-SEEN = 0xC094                                 # what the bank held, after that jump
+REGISTERS = 0xC090 - 6                        # and these, below the routine of quests.py
+SEEN = 0xC094                                 # what the bank held; over that routine, which is done
 NUMBER, SAMPLE = 0x7FFD, 0x4049
 MARGIN = 0x200                                # zeros that may still be data
 DOOR = 0x18E0                                 # free in bank 0, before quests.one_way

@@ -399,10 +399,10 @@ def using(roms):
         ready()
         g.place(0x68, 0x98)
         g.use(0x10)
-        g.run(24)
+        g.run(16)                              # it is still on its way to the trees
         shot = g.items_flying(beam)
         fire = 0
-        for _ in range(16):
+        for _ in range(17):
             g.run(8)
             fire = fire or len(g.items_flying(ember))
         g.check(f"the rod's beam {'burns' if book else 'only hits'}", shot and bool(fire) == bool(book))

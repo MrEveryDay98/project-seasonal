@@ -172,6 +172,10 @@ the enemy count at 0. With that bit set none appears.
 Lanmola). Every source fills the same list of animations, so code and behaviour are the
 same for all of them.
 
+A Moldorm of Seasons turns back at walls only and got caught in open doorways. The code at
+0D:7F00, called from 0D:6260, sends it straight back once it is beyond the floor. Other
+monsters may step into a doorway, as in Seasons, and come out by themselves.
+
 Our sheets, one for each of Zelda, the fires, Patra and Lanmola, are in bank $1A from
 $70E0, their pictures in bank $12 from $7C7F, their animations in bank $0C from $7EA0.
 

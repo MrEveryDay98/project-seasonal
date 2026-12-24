@@ -50,6 +50,7 @@ def install(gb, world, ts):
     gb.write(OBJECT_BANK, LISTS, b"".join(where))
     gb.write(OBJECT_BANK, POINTERS, b"".join(where[d].to_bytes(2, "little") for d in lists))
     _armos(gb)
+    _moldorm(gb)
     _leevers(gb)
     _tumbling_rocks(gb)
 
@@ -194,6 +195,38 @@ done:
     # three hits of the first sword, two of the second or one of the third, as on the NES.
     gb.write(0x0C, 0x5992, b"\x3E\x10", expect=b"\x3E\x1D")
     gb.write(0x0C, 0x5928, bytes(2), expect=b"\x28\x03")          # the other kind's extra health
+
+
+def _moldorm(gb):
+    """A Moldorm turned back at walls only, so it could fly into an open doorway and get
+    caught there, out of sight. Now it comes straight back from beyond the floor, and does
+    not bounce off anything on the way."""
+    turn, _ = assemble("""
+        ld h,d
+        ld l,$8B                ; Enemy.yh
+        ld a,(hl)
+        ld b,$10                ; down
+        cp $14
+        jr c,back
+        ld b,$00                ; up
+        cp $9D
+        jr nc,back
+        ld l,$8D                ; Enemy.xh
+        ld a,(hl)
+        ld b,$08                ; right
+        cp $14
+        jr c,back
+        ld b,$18                ; left
+        cp $DD
+        jr nc,back
+        jp $42DE                ; ecom_bounceOffWallsAndHoles
+    back:
+        ld l,$89                ; Enemy.angle
+        ld (hl),b
+        or d                    ; it looks another way now
+        ret""", 0x7F00)
+    gb.write_free(0x0D, 0x7F00, turn)
+    gb.write(0x0D, 0x6260, b"\xCD\x00\x7F", expect=b"\xCD\xDE\x42")
 
 
 def _leevers(gb):

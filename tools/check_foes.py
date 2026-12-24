@@ -10,6 +10,7 @@ have to stop their music, set the room's flag and stay away afterwards, and must
 not be hurt by the wrong weapon. Runs on all processors. Exits non-zero if a check
 fails.
 """
+import io
 import multiprocessing
 import os
 import sys
@@ -261,6 +262,40 @@ def check_statues(g, key):
     g.check(f"{name}: it hurts", hurt)
 
 
+def check_doorways(g):
+    """A Moldorm that gets into a doorway comes out again, whichever way it flies."""
+    m, tried, caught = g.m, 0, []
+    for key, room in sorted(g.levels.rooms.items()):
+        if 0x41 not in room["monsters"] or key not in g.levels.places:
+            continue
+        g.enter(*key)
+        g.close_text()
+        heads = [a for a in g.foes({0x4F}) if m[a + 2] == 1]
+        grid = g.levels.layouts[key]                    # Link out of the way, not on the stairs
+        at = min((p for p in range(0x11, 0x9E) if 0 < p & 15 < 14 and grid[p] == 0xA0),
+                 key=lambda p: abs((p >> 4) - 3) + abs((p & 15) - 3))
+        g.stand(at & 0xF0 | 8, (at & 15) << 4 | 8, 0)
+        start = io.BytesIO()
+        g.gb.save_state(start)
+        for y, x in (0x08, 0x78), (0xA8, 0x78), (0x58, 0x08), (0x58, 0xE8):
+            if m[0xCE00 + (y & 0xF0 | x >> 4)]:         # wRoomCollisions: this side is shut
+                continue
+            for angle in range(0, 32, 2):
+                for off in -2, 2:
+                    start.seek(0)
+                    g.gb.load_state(start)
+                    for a in heads:
+                        m[a + 0x0B], m[a + 0x0D] = (y, x + off) if x == 0x78 else (y + off, x)
+                        m[a + 0x09] = angle
+                    for _ in range(20):
+                        g.heal()
+                        g.gb.tick(16, True)
+                    tried += 1
+                    if not all(0x10 <= m[a + 0x0B] < 0xA0 and 0x10 <= m[a + 0x0D] < 0xE0 for a in heads):
+                        caught.append((*key, y, x, angle, off))
+    g.check(f"41 Moldorm: out of the doorway again {len(caught)} not, of {tried} {caught[:3]}", tried and not caught)
+
+
 def run(args):
     nes, rom, jobs = args
     g = Arena(rom, Levels(World(NesRom.load(nes), QUEST)))
@@ -274,6 +309,8 @@ def run(args):
         if number == STATUE:
             check_statues(g, key)
             continue
+        if number == 0x41:                      # before any of them is beaten: it stays away then
+            check_doorways(g)
         check_kind(g, number, key)
         pictures.append((number, g.shots))
     g.close()

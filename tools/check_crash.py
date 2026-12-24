@@ -39,13 +39,15 @@ for what, (at, new) in ways.items():
     g.warp(0x67)
     for i, b in enumerate(new):
         g.gb.memory[at + i] = b
-    routine = "".join(f"{b:02X}" for b in g.gb.memory[0xC090:0xC092])
     g.gb.tick(60, True)
     lines = screen(g.gb)
     check(f"{what}: the report", lines[0].strip() == crash.TITLE)
     if lines[0].strip() == crash.TITLE:
         check("  the room is right", lines[1][10:14] == "0467")
-        check("  so is the routine", lines[2][1:5] == routine)
+        seen, rom = lines[2][1:5], open(sys.argv[1], "rb").read()
+        check(f"  the bank ({seen}) is one of the ROM",
+              any(f"{rom[b + crash.NUMBER - 0x4000]:02X}{rom[b + crash.SAMPLE - 0x4000]:02X}" == seen
+                  for b in range(0x4000, len(rom), 0x4000)))
         g.gb.tick(60 * 30)
         check("  the ROM is as it was built", screen(g.gb)[0] == crash.GOOD)
         if "-v" in sys.argv:

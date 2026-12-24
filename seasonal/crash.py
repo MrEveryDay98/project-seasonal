@@ -8,7 +8,8 @@ which takes some 20 seconds, and the title says if the cartridge still has it as
 START begins again.
 
     S  stack pointer, bank, bank of work memory | room group, room, frames, second quest
-    B  the start of the routine that sets the bank (quests.py), and bc, de and hl
+    B  the bank that was really there: its number (see `number`) and its byte at $4049;
+       then bc, de and hl
     .  the stack, from 16 bytes below its pointer to 32 above
     T  the end of the stack of the game itself
     L  Link: kind, state, Y, X | items on B and A, sword, just hurt, menus off
@@ -19,7 +20,9 @@ from .asm import assemble
 BANK, CODE = 0x5D, 0x7200                     # shared with the settings; after them
 ADDER = 0xC300                                # where that runs; the report is drawn by then
 KEEP = 0xC098                                 # eight bytes that nobody uses: see quests.py
-REGISTERS = 0xC090 - 6                        # and these, below the routine
+REGISTERS = 0xC090 - 6                        # and these, below the jump of quests.py
+SEEN = 0xC094                                 # what the bank held, after that jump
+NUMBER, SAMPLE = 0x7FFD, 0x4049
 DOOR = 0x18E0                                 # free in bank 0, before quests.one_way
 START = 0x0150
 FONT = {
@@ -156,7 +159,7 @@ name:
     ld de,$C613
     call one
 
-    ld de,$C090
+    ld de,{SEEN}
     ld hl,$9840
     ld a,{line["B"]}
     ld (hl+),a
@@ -381,6 +384,10 @@ font:
     # RAM, which may be what is broken. The stack stays as it was.
     door, _ = assemble(f"""
     db $F3                  ; di: an interrupt sets a bank, too
+    ld a,({NUMBER})
+    ld ({SEEN}),a
+    ld a,({SAMPLE})
+    ld ({SEEN + 1}),a
     xor a
     ld ($3000),a
     ld a,{BANK}
@@ -399,3 +406,12 @@ font:
     ld a,$FF
 known:""", START)
     gb.write(0, START, begin.ljust(15, b"\0"), expect=bytes.fromhex("00F3FE113E0020073CCB4028023EFF"))
+
+
+def number(gb):
+    """Write into each bank which one it is, for the report: Seasons fills what it leaves of
+    a bank with the number, new banks have zeros. A bank that is full keeps its data."""
+    for bank in range(1, len(gb.data) >> 14):
+        end = (bank + 1) << 14
+        if not any(gb.data[end - 256:end]) or set(gb.data[end - 8:end]) == {bank & 0x7F}:
+            gb.data[(bank << 14) + NUMBER - 0x4000] = bank

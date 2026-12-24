@@ -38,12 +38,15 @@ def build(rom, seasons_path, boss_art=None, settings=None, tell=lambda done, wha
     `tell` hears how far it is, from 0 to 1, and what is being made."""
     if alone:
         gb, ts = build_quest(World(rom, 1), seasons_path, boss_art, settings, tell, alone=True)
+        crash.number(gb)
         return gb.finish("SEASONAL"), ts
     first, ts = build_quest(World(rom, 1), seasons_path, boss_art, settings,
                             lambda done, what: tell(done / 2, what))
     second, _ = build_quest(World(rom, 2), seasons_path, boss_art, settings,
                             lambda done, what: tell((1 + done) / 2, f"Second Quest: {what[0].lower() + what[1:]}"))
-    return quests.join(first, second).finish("SEASONAL"), ts
+    both = quests.join(first, second)
+    crash.number(both)
+    return both.finish("SEASONAL"), ts
 
 
 def build_quest(world, seasons_path, boss_art, settings, tell, alone=False):

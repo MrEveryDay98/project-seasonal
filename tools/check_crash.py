@@ -30,7 +30,10 @@ def screen(gb):
 # Not every crash comes here: a processor that meets a code it does not know just stops.
 ways = {"no routine to set the bank": (0xC090, [0xFF]), "a routine that goes to the start": (0xC090, [0xC3, 0, 1]),
         "a stack of zeros": (0xC1E0, [0] * 64)}
+one_quest = os.path.getsize(sys.argv[1]) == 0x200000     # its banks are not set by way of RAM
 for what, (at, new) in ways.items():
+    if one_quest and at == 0xC090:
+        continue
     g = Game(sys.argv[1])
     g.new_game()
     g.warp(0x67)
@@ -50,17 +53,18 @@ for what, (at, new) in ways.items():
             g.shot()
             g.save_shots("/tmp/crash.png", 1, 3)
         g.press("start", wait=300)
-        check("  START begins again", screen(g.gb)[0].strip() != crash.TITLE and g.gb.memory[0xC090] == 0xEA)
+        check("  START begins again", screen(g.gb)[0].strip() != crash.TITLE and (one_quest or g.gb.memory[0xC090] == 0xEA))
     g.close()
 
 folder = tempfile.mkdtemp()
 path = os.path.join(folder, "rom.gb")
 rom = bytearray(open(sys.argv[1], "rb").read())
-rom[-0x100000] ^= 4                           # in a bank that is only read by the sum
+rom[0x7C * 0x4000] ^= 4                        # in a bank that is only read by the sum
 open(path, "wb").write(rom)
 g = Game(path)
 g.new_game()
-g.gb.memory[0xC090] = 0xFF
+g.warp(0x67)
+g.gb.memory[0xC1E0:0xC220] = [0] * 64
 g.gb.tick(60 * 30, True)
 check("a ROM with one wrong bit: it is found", screen(g.gb)[0] == crash.BAD)
 g.close()

@@ -8,7 +8,7 @@ which takes some 20 seconds, and the title says if the cartridge still has it as
 START begins again.
 
     S  stack pointer, bank, bank of work memory | room group, room, frames, second quest
-    B  the routine that sets the bank (quests.py)
+    B  the start of the routine that sets the bank (quests.py), and bc, de and hl
     .  the stack, from 16 bytes below its pointer to 32 above
     T  the end of the stack of the game itself
     L  Link: kind, state, Y, X | items on B and A, sword, just hurt, menus off
@@ -19,6 +19,7 @@ from .asm import assemble
 BANK, CODE = 0x5D, 0x7200                     # shared with the settings; after them
 ADDER = 0xC300                                # where that runs; the report is drawn by then
 KEEP = 0xC098                                 # eight bytes that nobody uses: see quests.py
+REGISTERS = 0xC090 - 6                        # and these, below the routine
 DOOR = 0x18E0                                 # free in bank 0, before quests.one_way
 START = 0x0150
 FONT = {
@@ -36,7 +37,8 @@ TITLE, GOOD, BAD = "CRASH. PLEASE WAIT", "ROM OK. SEND A PHOTO", "ROM BAD SEND A
 SPACE = LETTERS.index(" ")
 
 
-def install(gb):
+def install(gb, banks):
+    """`banks`: how many the ROM has when it is finished."""
     font = b"".join(bytes.fromhex(rows + "00") for rows in FONT.values())
     def text(line):
         return ",".join(str(LETTERS.index(c)) for c in line.ljust(20))
@@ -45,6 +47,10 @@ def install(gb):
     code, _ = assemble(f"""
     db $08
     dw {KEEP}               ; ld (KEEP),sp
+    ld sp,$C090
+    push hl
+    push de
+    push bc
     ld sp,$C0B0
     xor a
     ldh ($FF),a
@@ -153,7 +159,11 @@ name:
     ld de,$C090
     ld hl,$9840
     ld a,{line["B"]}
-    call row
+    ld (hl+),a
+    call one
+    call one
+    ld de,{REGISTERS}
+    call pairs
 
     ld a,({KEEP})           ; the stack, if it was in work memory
     sub 16
@@ -285,14 +295,17 @@ kind:
 
 row:                        ; a mark, 8 bytes in pairs, and on to the next line
     ld (hl+),a
-    ld b,4
+    call one
+    call one
+pairs:
+    ld b,3
 pair:
-    call one
-    call one
     inc hl
+    call one
+    call one
     dec b
     jr nz,pair
-    ld bc,11
+    ld bc,12
     add hl,bc
     ret
 
@@ -342,6 +355,8 @@ sum3:
     bit 7,h
     jr z,four
     inc b
+    ld a,b
+    cp {banks & 0xFF}
     jr nz,bank
     ld a,{BANK}
     ld ($2000),a
@@ -365,6 +380,7 @@ font:
     # The bank is set with another address, as one_way would lead this through the routine in
     # RAM, which may be what is broken. The stack stays as it was.
     door, _ = assemble(f"""
+    db $F3                  ; di: an interrupt sets a bank, too
     xor a
     ld ($3000),a
     ld a,{BANK}

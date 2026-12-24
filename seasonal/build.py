@@ -29,12 +29,16 @@ def ptr(addr):
     return addr.to_bytes(2, "little")
 
 
-def build(rom, seasons_path, boss_art=None, settings=None, tell=lambda done, what: None):
+def build(rom, seasons_path, boss_art=None, settings=None, tell=lambda done, what: None, alone=False):
     """The whole game, with both quests, from a NesRom and the path of Oracle of Seasons.
     Returns the ROM and the tileset of the first quest.
     `boss_art`: options for bossart.choose(). The extra ROMs in it lend pictures of
     items, too. `settings`: what a new cartridge starts with, see options.py.
+    `alone`: only the first quest, in 2 MB, where banks are set just as Seasons does it.
     `tell` hears how far it is, from 0 to 1, and what is being made."""
+    if alone:
+        gb, ts = build_quest(World(rom, 1), seasons_path, boss_art, settings, tell, alone=True)
+        return gb.finish("SEASONAL"), ts
     first, ts = build_quest(World(rom, 1), seasons_path, boss_art, settings,
                             lambda done, what: tell(done / 2, what))
     second, _ = build_quest(World(rom, 2), seasons_path, boss_art, settings,
@@ -42,7 +46,7 @@ def build(rom, seasons_path, boss_art=None, settings=None, tell=lambda done, wha
     return quests.join(first, second).finish("SEASONAL"), ts
 
 
-def build_quest(world, seasons_path, boss_art, settings, tell):
+def build_quest(world, seasons_path, boss_art, settings, tell, alone=False):
     """One of the quests as a game of its own."""
     boss_art = boss_art or {}
     tell(0, "Reading Hyrule from your NES game")
@@ -82,8 +86,9 @@ def build_quest(world, seasons_path, boss_art, settings, tell):
     nessprites.install(gb, world, dungeons.monsters(world))
     _new_game(gb)
     quests.install(gb)
-    quests.one_way(gb)
-    crash.install(gb)
+    if not alone:
+        quests.one_way(gb)
+    crash.install(gb, 128 if alone else 256)
     return gb, ts
 
 

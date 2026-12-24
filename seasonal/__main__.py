@@ -22,6 +22,8 @@ def main():
     art.add_argument("--ages", metavar="ROM", help="Oracle of Ages, for Patra, the book and the bait")
     art.add_argument("--awakening", metavar="ROM",
                      help="Link's Awakening DX 1.2, for Lanmola, the rod and the letter")
+    ap.add_argument("--one-quest", action="store_true",
+                    help="only the first quest, with banks set as Seasons does it: to look for faults of a cartridge")
     ap.add_argument("--settings", default="", metavar="NAME=VALUE,...",
                     help="what the settings start out as: " + "; ".join(
                         f"{n}={'|'.join(v)}" for n, v in options.SETTINGS.items()))
@@ -41,7 +43,7 @@ def main():
         try:
             data, ts = build.build(rom, args.seasons_rom,
                                    dict(style=args.boss_art, ages=args.ages, awakening=args.awakening),
-                                   options.parse(args.settings))
+                                   options.parse(args.settings), alone=args.one_quest)
         except (OSError, ValueError) as e:
             sys.exit(f"error: {e}")
         with open(os.path.join(args.out, "seasonal.gbc"), "wb") as f:

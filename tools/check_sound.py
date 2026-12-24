@@ -195,7 +195,8 @@ def main():
     lab = Lab(rom, music=music.NES, sound=1)
     second = [n for n in (soundcode.ENGINE, *range(0x3A, 0x3F), soundcode.BANK, *music.BANKS)
               if lab.rom[n * BANK:][:BANK] != lab.rom[(n + quests.SECOND) * BANK:][:BANK]]
-    check(f"the second quest has the same sound; other banks: {second}", not second)
+    if len(lab.rom) > quests.SECOND * BANK:   # not a ROM of one quest
+        check(f"the second quest has the same sound; other banks: {second}", not second)
     heard(lab)
     if QUEST == 2:                         # the emulator cannot watch its banks, but they are the same
         sys.exit(failed > 0)

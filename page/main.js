@@ -17,6 +17,7 @@ const GAMES = [
     version: "US version 1.2", md5: "7351daa3c0a91d8f6fe2fbcca6182478" },
 ];
 const CHOICES = [
+  { name: "quests", title: "Quests", options: [["first", "First quest only"], ["both", "Both quests"]] },
   { name: "look", title: "Graphics", options: [["seasons", "Oracle of Seasons"], ["nes", "Zelda 1"]] },
   { name: "sword", title: "Sword", options: [["swing", "Swing"], ["stab", "Stab"]] },
   { name: "music", title: "Music", options: [["seasons", "Oracle of Seasons"], ["nes", "Zelda 1"], ["ages", "Oracle of Ages"], ["awakening", "Link's Awakening"]] },
@@ -148,6 +149,8 @@ function show() {
   $("hint-art").hidden = false;
   $("hint-art").textContent = lent.length ? lent.join(", and ") + "." + (lent.length === 1 ? " This choice is for the other one." : "")
     : "Seasons has nothing like these two bosses. This can't be changed in the game.";
+  $("hint-quests").hidden = false;
+  $("hint-quests").textContent = "A first-quest save works in either ROM, so you can start with the first quest and add the second later.";
   $("choices").inert = building;
 
   const need = GAMES.slice(0, 2).filter((g) => !have[g.slot]).map((g) => g.name);
@@ -156,7 +159,7 @@ function show() {
   $("go").disabled = !ready || building || checking > 0 || need.length > 0;
   if (building) return;
   if (broken) say("The builder can't run", broken);
-  else if (rom) say("Your ROM is ready", "4 MB. Change anything above to build a different one.");
+  else if (rom) say("Your ROM is ready", (rom.size > 0x200000 ? "4 MB, with both quests." : "2 MB, with the first quest.") + " Change anything above to build a different one.");
   else if (trouble.build) say("The ROM couldn't be built", trouble.build);
   else if (checking > 0) say(ready ? "Checking your games" : "Getting the builder ready", "Your games are checked as soon as it is.");
   else if (need.length) say(`Add ${need.join(" and ")} to begin`, ready ? "" : "The builder is getting ready in the meantime.");
@@ -169,8 +172,8 @@ $("go").onclick = async () => {
   delete trouble.build;
   show();
   $("status").replaceChildren(make("strong", { textContent: "Starting" }), make("div", { className: "bar" }, make("i")));
-  const settings = CHOICES.slice(0, 4).map((c) => `${c.name}=${chosen(c.name)}`).join(",");
-  const answer = await ask("build", { slots: Object.keys(have), settings, art: chosen("art") });
+  const settings = CHOICES.slice(1, 5).map((c) => `${c.name}=${chosen(c.name)}`).join(",");
+  const answer = await ask("build", { slots: Object.keys(have), settings, art: chosen("art"), alone: chosen("quests") === "first" });
   building = false;
   if (answer.error) { trouble.build = answer.error; console.error(answer.details); }
   else rom = new Blob([answer.rom], { type: "application/octet-stream" });

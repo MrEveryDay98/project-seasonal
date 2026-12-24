@@ -77,11 +77,11 @@ def _game_boy(data, name):
     return _yes(name, slot, data, "US version")
 
 
-def make(folder, slots, settings, boss_art, tell):
-    """Build from `folder`/<slot>.rom. Returns the ROM, or raises ValueError in plain words."""
+def make(folder, slots, settings, boss_art, alone, tell):
+    """Build from `folder`/<slot>.rom; with `alone`, only the first quest. Returns the ROM, or raises ValueError in plain words."""
     path = {s: os.path.join(folder, s + ".rom") for s in slots}
     art = dict(style=boss_art, ages=path.get("ages"), awakening=path.get("awakening"))
     try:
-        return build.build(NesRom.load(path["nes"]), path["seasons"], art, options.parse(settings), tell)[0]
+        return build.build(NesRom.load(path["nes"]), path["seasons"], art, options.parse(settings), tell, alone)[0]
     except RomError as e:
         raise ValueError(str(e)) from e

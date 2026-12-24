@@ -53,9 +53,9 @@ const jobs = {
     found.destroy();
     return { found: out };
   },
-  build({ slots, settings, art }) {
+  build({ slots, settings, art, alone }) {
     const tell = (done, what) => postMessage({ tell: { done, what } });
-    const rom = page.make("/roms", py.toPy(slots), settings, art, tell);
+    const rom = page.make("/roms", py.toPy(slots), settings, art, alone, tell);
     const bytes = rom.toJs();
     rom.destroy();
     return { rom: bytes };

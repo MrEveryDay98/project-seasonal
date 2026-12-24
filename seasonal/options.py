@@ -10,7 +10,9 @@ from .asm import assemble
 
 BANK, CODE = 0x5D, 0x4000
 FIRST = 0xC4BC                             # four bytes that Seasons leaves alone
-STORED = 0xBFF0                            # after the last file: a mark, the values, their sum
+STORED = 0xBFF0                            # after the last file: a mark, four values, their sum
+SUMMED, LATER = 4, STORED + 7              # what came later: the value, and its complement
+WALK = 0xC58F                              # its byte: the last of items.STATE
 MARK = b"SE"
 STUB = 0x4EB0                              # in bank 3, over the ride of Seasons' intro
 
@@ -19,9 +21,10 @@ SETTINGS = {
     "sword": ("swing", "stab"),
     "music": ("seasons", "nes", "ages", "awakening"),
     "sound": ("seasons", "nes"),
+    "walk": ("eight", "four"),
 }
-AT = {name: FIRST + i for i, name in enumerate(SETTINGS)}
-LOOK, SWORD, MUSIC, SOUND = AT.values()
+AT = {name: FIRST + i for i, name in enumerate(SETTINGS)} | {"walk": WALK}
+LOOK, SWORD, MUSIC, SOUND = list(AT.values())[:SUMMED]
 
 
 def parse(text):
@@ -45,7 +48,6 @@ def install(gb, start=None, available=None):
         if value not in allowed[name]:
             raise ValueError(f"this ROM has no {name}={SETTINGS[name][value]}")
     masks = [sum(1 << v for v in allowed[n]) for n in SETTINGS]
-    n = len(SETTINGS)
     code, labels = assemble(f"""
 load:
     ld a,$0A
@@ -58,7 +60,7 @@ load:
     cp {MARK[1]}
     jr nz,fresh
     ld de,{FIRST}
-    ld bc,{n * 256}
+    ld bc,{SUMMED * 256}
 read:
     ld a,(hl+)
     ld (de),a
@@ -70,23 +72,40 @@ read:
     ld a,(hl)
     cpl
     cp c
-    jr z,check
+    jr z,later
 fresh:
     ld hl,start
     ld de,{FIRST}
-    ld b,{n}
+    ld b,{SUMMED}
 new:
     ld a,(hl+)
     ld (de),a
     inc de
     dec b
     jr nz,new
-check:                      ; only what this ROM has
+later:                      ; not there if an older ROM has stored the others
+    ld hl,{LATER}
+    ld a,(hl+)
+    ld b,a
+    ld a,(hl)
+    cpl
+    cp b
+    jr z,known
+    ld a,(start+{SUMMED})
+    ld b,a
+known:
+    ld a,b
+    cp {len(SETTINGS["walk"])}
+    jr c,exists
+    xor a
+exists:
+    ld ({WALK}),a
+                            ; only what this ROM has
     xor a
     ld ($1111),a
     ld hl,{FIRST}
     ld de,masks
-    ld b,{n}
+    ld b,{SUMMED}
 each:
     ld a,(hl)
     cp 8
@@ -117,7 +136,7 @@ save:
     ld (hl),{MARK[1]}
     inc hl
     ld de,{FIRST}
-    ld bc,{n * 256}
+    ld bc,{SUMMED * 256}
 write:
     ld a,(de)
     inc de
@@ -127,6 +146,10 @@ write:
     dec b
     jr nz,write
     ld a,c
+    cpl
+    ld (hl+),a
+    ld a,({WALK})
+    ld (hl+),a
     cpl
     ld (hl),a
     xor a

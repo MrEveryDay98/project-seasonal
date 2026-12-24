@@ -432,8 +432,8 @@ save and go on, save and quit, no save, dying, copy, erase, one or both copies s
 
 ## Settings (`seasonal/options.py`)
 
-- Four bytes at C4BC: look, sword, music, sound. 0 is always "as in Seasons". Seasons does
-  not touch these bytes. They are stored after the last file (SRAM BFF0) with a mark and
+- Four bytes at C4BC: look, sword, music, sound; and walk at C58F, for C4BB is the end of a
+  pointer. 0 is always "as in Seasons". Seasons does not touch these bytes. The first four are stored after the last file (SRAM BFF0) with a mark and
   a sum, read right after the sound starts (hook at the call of initSound in bank 3), and hold
   for the title and all files.
 - SETTINGS (`settings.py`) takes the place of the game link in the list of files, and of SECRETS
@@ -441,6 +441,10 @@ save and go on, save and quit, no save, dying, copy, erase, one or both copies s
   Seasons' signs.
 - The thrust (`stab.py`) keeps Seasons' sword object and moves it straight out for 14 frames. There
   is no charging and no spin, and any sword shoots at full health.
+- Walk is stored behind them with its complement, so what an older ROM has stored still counts.
+- Four directions (`walk.py`): a filter where the game reads the player's buttons (05:4097). Of two
+  that are held the last one pressed counts. What the game makes Link do by itself does not
+  pass there. A boomerang still flies diagonally, as on the NES (06:4E3E, 06:4E60).
 - A stored value this ROM cannot do (no Ages given, say) counts as 0.
 - `build --settings look=nes,sword=stab` decides what a new cartridge starts with;
   `tools/check_options.py` tests keeping and spoiling.

@@ -16,12 +16,13 @@ MAP, ATTR = 0xD000, 0xD400                 # wram bank 4: what the screen will s
 WOOD, WHITE = 3, 6                         # palettes of the file menus; our tiles are in vram bank 0
 SHEETS = {                                 # graphics header, entry in it, tiles; the words in it
     "menu": (0xA7, 0, 0x68), "copy": (0xA1, 4, 10), "quit": (0xAF, 0, 10)}
-SIGNS = ("LOOK", "SWORD", "MUSIC", "SOUND")
+SIGNS = ("LOOK", "SWORD", "MUSIC", "SOUND", "WALK")
 VALUES = {"look": ("Seasons", "Classic"), "sword": ("Swing", "Stab"),
-          "music": ("Seasons", "Classic", "Ages", "Awakening"), "sound": ("Seasons", "Classic")}
-ROWS = 6, 9, 12, 15                        # of the four signs; each is two tiles high
+          "music": ("Seasons", "Classic", "Ages", "Awakening"), "sound": ("Seasons", "Classic"),
+          "walk": ("8-way", "4-way")}
+ROWS = 6, 8, 10, 12, 14                    # of the signs; each is two tiles high
 SIGN_X, VALUE_X, LONGEST = 2, 9, 9
-OTHER_SIGNS = 0x1800                       # how far on in our bank the NES look has its tiles
+OTHER_SIGNS = 0x1400                       # how far on in our bank the NES look has its tiles
 OLD, OLD_END = 0x4AE9, 0x4C97              # bank 2: the game link's code
 
 
@@ -123,12 +124,20 @@ def _white(gb, letter):
     return [[3 * (line >> 7 - x & 1) for x in range(8)] for line in font]
 
 
+def signs(draw):
+    """The tiles of all signs, which begin with the same two: `draw` makes those of one word."""
+    all_ = [draw(word) for word in SIGNS]
+    if len({tiles[:32] for tiles in all_}) > 1:
+        raise ValueError("the signs do not begin alike")
+    return all_[0][:32] + b"".join(tiles[32:] for tiles in all_)
+
+
 def _graphics(gb):
     """Tiles for the three screens, and which tile a letter of a value begins with."""
     wood = Wood(gb)
     letters = sorted({c for words in VALUES.values() for w in words for c in w})
     screen = _tiles(wood.headline("SETTINGS"))
-    screen += b"".join(_tiles(wood.sign(word, 6, 11)) for word in SIGNS)
+    screen += signs(lambda word: _tiles(wood.sign(word, 6, 11)))
     first = 0x80 + len(screen) // 16
     screen += b"".join(_tiles(_white(gb, c)) for c in letters)
     if len(screen) > 128 * 16:
@@ -171,7 +180,8 @@ def install(gb, routines):
     ld hl,{MAP + 32 * row + column}
     ld bc,{first << 8 | tiles}
     call plank"""
-    signs = "".join(plank(row, SIGN_X, 6, 0xA0 + 12 * i) for i, row in enumerate(ROWS))
+    planks = "".join(plank(row, SIGN_X, 1, 0xA0) + plank(row, SIGN_X + 1, 5, 0xA2 + 10 * i)
+                     for i, row in enumerate(ROWS))
     source = f"""
 list:                       ; the files: a sign more. Called for every change on that screen
     ld a,(mode)
@@ -298,7 +308,7 @@ live:
     ld b,1
     bit 7,c
     jr nz,move
-    ld b,3
+    ld b,{len(ROWS) - 1}
     bit 6,c
     jr nz,move
     ld b,1
@@ -322,7 +332,10 @@ live:
 move:
     ld a,(row)
     add a,b
-    and 3
+    cp {len(ROWS)}
+    jr c,moved
+    sub {len(ROWS)}
+moved:
     ld (row),a
     ld a,$84
     call sound
@@ -335,8 +348,7 @@ change:                     ; b: 1 for the next value, 7 for the one before
     ld hl,masks
     add hl,de
     ld c,(hl)               ; the values this ROM has
-    ld hl,first
-    add hl,de
+    call where
     ld d,(hl)               ; what it was
 next:
     ld a,(hl)
@@ -392,12 +404,7 @@ show:                       ; the cursor, and arrows at the value
     jp sprites
 place:                      ; b: how far down the row is
     ld a,(row)
-    ld b,a
-    add a,a
-    add a,b
-    add a,a
-    add a,a
-    add a,a
+    swap a                  ; two tiles for each
     ld b,a
     ld c,0
     ret
@@ -413,11 +420,17 @@ length_next:
     dec b
     jr nz,length_next
     ret
+where:                      ; hl: the byte of setting de
+    ld hl,first
+    add hl,de
+    bit 2,e
+    ret z
+    ld hl,{options.WALK}    ; the fifth is not next to the others
+    ret
 word:                       ; hl: the value of setting a, as tiles
     ld e,a
     ld d,0
-    ld hl,first
-    add hl,de
+    call where
     ld b,(hl)
     add a,a
     add a,a
@@ -451,7 +464,7 @@ draw_row:                   ; the signs of the layout go
     call new_line
     dec c
     jr nz,draw_row
-    {signs}
+    {planks}
     call values
     ld a,$08
     call send
@@ -460,7 +473,7 @@ draw_row:                   ; the signs of the layout go
     ld a,$05
     jp registers
 
-values:                     ; all four, over what was there
+values:                     ; all of them, over what was there
     xor a
 values_next:
     push af
@@ -468,9 +481,7 @@ values_next:
     pop af
     push af
     push hl
-    ld b,a
-    add a,a
-    add a,b                 ; three rows for each
+    add a,a                 ; two rows for each
     ld l,a
     ld h,0
     add hl,hl
@@ -520,7 +531,7 @@ letter_next:
     jr nz,letter
     pop af
     inc a
-    cp 4
+    cp {len(ROWS)}
     jr nz,values_next
     ret
 

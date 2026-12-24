@@ -738,7 +738,8 @@ def _name(x, y, n, a, H):
 def settings_signs(gb, t):
     """The same words as settings.py has on wood, tile for tile."""
     letters = sorted({c for texts in settings.VALUES.values() for text in texts for c in text})
-    screen = t.headline("SETTINGS") + b"".join(t.sign(word, 6, STRESS, 8 if len(word) > 4 else 11) for word in settings.SIGNS)
+    screen = t.headline("SETTINGS") + settings.signs(
+        lambda word: t.sign(word, 6, STRESS, 8 if len(word) > 4 else 11))
     for c in letters:
         rows = [[VOID] * 8] * 4 + dots(t.take(SIGNS[c.upper()], (3, 0, 0, 0))) + [[VOID] * 8] * 4
         screen += split(rows)

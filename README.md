@@ -56,7 +56,8 @@ if their sprites are in the same place. The builder prints what it used.
 The same ROMs add their music as a choice. `--settings music=nes,sound=nes` starts a new
 cartridge with the NES music and sounds; `music` can be seasons, nes, ages or awakening,
 `sound` seasons or nes.
-`look=nes` draws everything with Zelda 1's own graphics. All of these are on the
+`look=nes` draws everything with Zelda 1's own graphics, `sword=stab` makes the sword a thrust, and with
+`walk=four` Link walks in four directions instead of eight. All of these are on the
 SETTINGS screen of the file menu as well.
 
 Other commands inspect the NES data:

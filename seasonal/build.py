@@ -5,7 +5,7 @@ rooms, and every per-room table is indexed by group, so the original contents of
 those rooms can be blanked in place. New data goes into banks $40 and up.
 """
 from . import (bossart, caves, crash, dungeons, enemies, foes, items, mapscreen, music, neslook,
-               nessprites, options, quests, second, secrets, shield, stab, story, title)
+               nessprites, options, quests, second, secrets, shield, stab, story, title, walk)
 from . import settings as settings_screen
 from .asm import assemble
 from .caves import write_layouts
@@ -81,6 +81,7 @@ def build_quest(world, seasons_path, boss_art, settings, tell, alone=False):
     settings_screen.on_sound_change(gb, screen, music.soundcode.BANK, ts.sound_labels)
     shield.install(gb)
     stab.install(gb)
+    walk.install(gb)
     tell(.48, "Painting the title screen")
     story.install(gb, world.rom)
     title.install(gb, world.rom)

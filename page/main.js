@@ -20,6 +20,7 @@ const CHOICES = [
   { name: "quests", title: "Quests", options: [["first", "First quest only"], ["both", "Both quests"]] },
   { name: "look", title: "Graphics", options: [["seasons", "Oracle of Seasons"], ["nes", "Zelda 1"]] },
   { name: "sword", title: "Sword", options: [["swing", "Swing"], ["stab", "Stab"]] },
+  { name: "walk", title: "Walking", options: [["eight", "8 directions"], ["four", "4 directions"]] },
   { name: "music", title: "Music", options: [["seasons", "Oracle of Seasons"], ["nes", "Zelda 1"], ["ages", "Oracle of Ages"], ["awakening", "Link's Awakening"]] },
   { name: "sound", title: "Sounds", options: [["seasons", "Oracle of Seasons"], ["nes", "Zelda 1"]] },
   { name: "art", title: "Patra and Lanmola", options: [["seasons", "Redrawn from Seasons"], ["nes", "From the NES"]] },

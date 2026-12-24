@@ -1,9 +1,9 @@
-"""Check what stops Link's shots in the built ROM.
+"""Check what stops shots in the built ROM.
 
     python tools/check_shots.py nes.nes build/seasonal.gbc
 
 In a level beams, arrows and boomerangs fly over blocks, statues and torches and hurt who is
-behind them, and stop at the walls. A thrown bomb does not fly over a block, and on the
+behind them, and stop at the walls. So do the shots of monsters, but for a rock. A thrown bomb does not fly over a block, and on the
 overworld a tree still stops a shot. Exits non-zero if a check fails.
 """
 import os
@@ -11,6 +11,7 @@ import sys
 
 sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
 from check_foes import Arena  # noqa: E402
+from check_dungeons import INVINCIBLE  # noqa: E402
 from playtest import COLLISION, HEALTH, ITEM_B, LAYOUT, QUEST, SWORD_LEVEL  # noqa: E402
 from seasonal.dungeons import BLOCK, FLOOR, PUSH_BLOCK, STATUE, TORCH, Levels  # noqa: E402
 from seasonal.foes import DUNGEON_KINDS  # noqa: E402
@@ -26,6 +27,10 @@ STALFOS = 0x2A
 WALLS = (0x10, 0xD0), (0x10, 0xA0)     # a shot has to end by here, x and y
 SHOTS = {"sword": (SWORD, BEAM_OBJECT), "rod": (ROD, BEAM_OBJECT), "arrow": (BOW, ARROW),
          "boomerang": (BOOMERANG, BOOMERANG_OBJECT)}
+# Of monsters: the part's number, and whether things stop it
+THEIRS = {"a bone": (0x1C, False), "magic": (0x1F, False), "a Goriya's boomerang": (0x21, False),
+          "a fireball": (0x31, False), "a rock": (0x18, True)}
+PART, NOBODY = 0xD0C0, 0xD780          # a place for one, and one for who has thrown it
 
 failed = 0
 
@@ -66,6 +71,31 @@ def fly(g, name, side, frames=130):
                 last = m[a + 0x0D], m[a + 0x0B]
                 over.add((last[0] >> 4, last[1] >> 4))
     return over, last
+
+
+def theirs(g, name, side):
+    """As fly(), but a monster's shot, with Link where it flies to. Also whether it hurt him."""
+    m, (dy, dx) = g.m, STEPS[side]
+    x, y = ((MIDDLE[i] + 2 * d) * 16 + 8 for i, d in enumerate((dx, dy)))
+    g.gb.tick(40, False)               # he may still be reeling from the last one
+    m[HEALTH], m[INVINCIBLE] = m[HEALTH + 1], 0
+    g.stand(y, x, side)                # with his back to it, so the shield is no help
+    g.gb.tick(2, False)
+    m[PART:PART + 0x40] = [0] * 0x40
+    m[NOBODY + 0x0B], m[NOBODY + 0x0D] = MIDDLE[1] * 16 + 8, MIDDLE[0] * 16 + 8
+    m[PART + 1] = THEIRS[name][0]
+    m[PART + 0x0B], m[PART + 0x0D] = (MIDDLE[1] - 2 * dy) * 16 + 8, (MIDDLE[0] - 2 * dx) * 16 + 8
+    m[PART + 0x09], m[PART + 0x16], m[PART + 0x17] = side * 8, NOBODY & 0xFF, NOBODY >> 8
+    m[PART] = 1
+    over = set()
+    for _ in range(80):
+        g.gb.tick(1, False)
+        if not m[PART] or m[HEALTH] < m[HEALTH + 1]:
+            break
+        over.add((m[PART + 0x0D] >> 4, m[PART + 0x0B] >> 4))
+    hurt = m[HEALTH] < m[HEALTH + 1]
+    m[PART:PART + 0x40] = [0] * 0x40
+    return over, hurt
 
 
 def behind(g, levels):
@@ -124,6 +154,12 @@ def main():
                 if name != "boomerang":
                     check("and on to the wall, but not through it", last and all(
                         lo <= v <= hi for v, (lo, hi) in zip(last, WALLS)))
+        for name, (_, stopped) in THEIRS.items():
+            for side, (dy, dx) in enumerate(STEPS):
+                over, hurt = theirs(g, name, side)
+                beyond = (MIDDLE[0] + dx, MIDDLE[1] + dy) in over
+                check(f"{name} {BUTTONS[side]} {'stops at' if stopped else 'over'} {what}"
+                      f"{'' if stopped else ' and hurts Link'}", (beyond, hurt) == (not stopped,) * 2)
     behind(g, levels)
 
     sweep()

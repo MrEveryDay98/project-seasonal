@@ -16,6 +16,7 @@ from typing import NamedTuple
 from . import bosses
 from .asm import assemble
 from .bossart import RED
+from .items import STANDING
 from .sprites import Sheet, animation, flip_x, oracle_picture, oracle_tiles, pair
 
 
@@ -199,6 +200,7 @@ def install(gb, patra, lanmola):
     rom = Rom(gb)
     _banks(gb)
     _weapons(gb)
+    _shots(gb)
     _goriya(gb, rom)
     _high(gb, rom, patra.child_palette)
     _low(gb, rom)
@@ -270,6 +272,38 @@ def _weapons(gb):
     mode(bosses.FLAME, link=2)
     for enemy in (0x04, 0x06, 0x71, 0x72, 0x77, 0x79, 0x7B, 0x7C, 0x7D):
         gb.write(7, ACTIVE + 4 * enemy, b"\xFF\xFF\xFF\x7F")
+
+
+OVER = 0x7F40                       # bank 10
+BONE, MAGIC, THROWN = 0x5218, 0x53C3, 0x542B     # where a shot asks whether it has hit something
+
+
+def _shots(gb):
+    """Bones (or swords), a Wizzrobe's magic and a Goriya's boomerang fly over what stands in a
+    level's room, as Link's shots do (items.PASS_CODE) and as on the NES. Fireballs always have."""
+    code, at = assemble("""
+    shot:                       ; carry: it has hit something, zero: the edge of the screen
+        call over
+        jp nz,$4072             ; partCommon_checkTileCollisionOrOutOfBounds
+        or d
+        ret
+    thrown:                     ; not zero: it has hit something
+        call over
+        jp nz,$1475             ; objectCheckSimpleCollision
+        ret
+    over:                       ; zero: something that shots fly over
+        call $149B              ; objectGetTileCollisions, for the place of the tile
+        ld a,($CC4F)            ; wActiveCollisions
+        cp 4
+        ret nz                  ; not in a level
+        ld h,$CF
+        ld a,(hl)""" + "".join(f"""
+        cp {tile}
+        ret z""" for tile in STANDING) + """
+        ret""", OVER)
+    gb.write_free(0x10, OVER, code)
+    for call, was, now in ((BONE, 0x4072, "shot"), (MAGIC, 0x4072, "shot"), (THROWN, 0x1475, "thrown")):
+        gb.write(0x10, call, b"\xCD" + ptr(at[now]), expect=b"\xCD" + ptr(was))
 
 
 def _goriya(gb, rom):

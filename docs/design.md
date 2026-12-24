@@ -71,8 +71,9 @@ code. Only the tables at the top of the file know about particular levels.
 - **Shots.** Link's beams, arrows and boomerangs fly over blocks, statues and torches, as on
   the NES, and stop at the walls. Seasons asks one routine what an item may pass; the hook at
   07:4BAA adds these squares for those three objects only, for a thrown bomb asks there too
-  and must not land on a block. Monsters' shots still stop at blocks, which on the NES only
-  rocks do. On the overworld everything solid stops a shot; on the NES nothing does.
+  and must not land on a block. A Goriya's boomerang, a Wizzrobe's magic and a Stalfos's bone
+  do the same (10:7F40, `foes._shots`); fireballs pass everything in Seasons too. Rocks stop, as
+  on the NES. On the overworld everything solid stops every shot; on the NES only rocks.
   `tools/check_shots.py` tests all this.
 - **Death** and a saved game start again at the entrance of the level, as on the NES. On the
   overworld and in its caves both lead back to the first screen (`_new_game` in

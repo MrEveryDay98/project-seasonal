@@ -109,7 +109,7 @@ One by one, they look at the first quest; put `QUEST=2` before them for the seco
     python tools/check_title.py build/seasonal.gbc    # the title screen
     python tools/check_options.py build/seasonal.gbc  # the settings
     python tools/check_shield.py build/seasonal.gbc   # what the shield stops, and from where
-    python tools/check_shots.py path/to/nes.nes build/seasonal.gbc   # what stops Link's shots
+    python tools/check_shots.py path/to/nes.nes build/seasonal.gbc   # what stops a shot
     python tools/check_saves.py build/seasonal.gbc    # saved games, with the power turned off
     python tools/check_crash.py build/seasonal.gbc    # what a crashed game shows
     python tools/world_map.py path/to/nes.nes build/seasonal.gbc world.png   # the overworld with its monsters

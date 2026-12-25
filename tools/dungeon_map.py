@@ -33,13 +33,13 @@ def plan(rom, level):
 def enter(g, group, room):
     for i, v in enumerate((0x80 | group, room, 0, 0x87, 3)):
         g.gb.memory[0xCC63 + i] = v
-    g.gb.tick(170, True)
+    g.unharmed(170)
     for _ in range(15):
         if not g.gb.memory[TEXT_ACTIVE]:
             break
         g.gb.tick(30, True)
         g.press("a", wait=15)
-    g.gb.tick(20, True)
+    g.unharmed(20)
 
 
 def photograph(g):
@@ -50,6 +50,7 @@ def photograph(g):
             m[DISABLED] = 0xFF
             m[VISIBLE] = 0
             m[0xD00B], m[0xD00D] = y, x
+            m[0xD02B] = 0x80                    # nothing hurts him
             g.gb.tick(1, True)
         view = g.gb.screen.image.convert("RGB").crop((0, HUD, VIEW_W, HUD + VIEW_H))
         picture.paste(view, (m[CAMERA_X], m[CAMERA_Y]))
@@ -70,7 +71,7 @@ def photographs(args):
         g.heal()
         enter(g, *key)
         if g.state[:2] != key:
-            raise SystemExit(f"cannot enter room {key[0]}:{key[1]:02x}")
+            raise RuntimeError(f"cannot enter room {key[0]}:{key[1]:02x}")
         pictures[key] = photograph(g)
     g.close()
     return pictures

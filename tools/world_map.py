@@ -43,7 +43,7 @@ def photographs(args):
         g.heal()
         g.warp(room)
         if g.state[1] != room:
-            raise SystemExit(f"cannot enter screen {room:02x}")
+            raise RuntimeError(f"cannot enter screen {room:02x}")
         zora = any(m[a] and m[a + 1] == ZORA for a in ENEMIES)
         best, stood = -1, g.state[2:]
         leevers = any(m[a] and m[a + 1] == LEEVER for a in ENEMIES)
@@ -64,7 +64,7 @@ def photographs(args):
             g.gb.load_state(f)
         out[room] = photograph(g), zora
         if g.state[1] != room:
-            raise SystemExit(f"left screen {room:02x} while it was photographed")
+            raise RuntimeError(f"left screen {room:02x} while it was photographed")
         with open(state, "rb") as f:
             g.gb.load_state(f)
     g.close()
